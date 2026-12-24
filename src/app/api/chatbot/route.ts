@@ -2,6 +2,11 @@ import { z } from "zod";
 import { ApiError, parseBody, requireUser, route } from "@/lib/api";
 import prisma from "@/lib/prisma";
 
+const ADAPTION_URL = "https://api.prod.adaptionlabs.ai/api/v1/chat/completions";
+
+// Leaves time for a long answer when deployed on Vercel.
+export const maxDuration = 60;
+
 const chatbotSchema = z.object({
   messages: z.array(
     z.object({
@@ -14,12 +19,12 @@ const chatbotSchema = z.object({
 export const POST = route(async (request) => {
   const user = await requireUser("STUDENT");
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const apiKey = process.env.ADAPTION_API_KEY;
+  const model = process.env.ADAPTION_MODEL || "glm-5.3-flash";
   if (!apiKey) throw new ApiError(503, "Nova is not configured. Please contact admin.");
 
   const body = await parseBody(request, chatbotSchema);
-  // Gemini expects the conversation to start with the student.
+  // The model expects the conversation to start with the student.
   const messages = body.messages.slice(body.messages.findIndex((message) => message.role === "user"));
   const student = await prisma.student.findUnique({
     where: { userId: user.id },
@@ -37,53 +42,35 @@ Keep responses focused and not too long unless the topic requires depth.
 NEVER discuss: fees, other students, staff details, or anything non-academic.
 If asked off-topic: gently say 'I am here only to help with your studies 😊'`;
 
-  const payload = {
-    system_instruction: {
-      parts: [{ text: systemPrompt }],
+  const response = await fetch(ADAPTION_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
     },
-    contents: messages.map((message) => ({
-      role: message.role === "assistant" ? "model" : "user",
-      parts: [{ text: message.content }],
-    })),
-    generationConfig: {
-      // Newer Gemini models spend part of this limit on thinking before they answer.
-      maxOutputTokens: 4096,
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "system", content: systemPrompt }, ...messages],
+      // Includes any thinking the model does before it answers.
+      max_completion_tokens: 4096,
       temperature: 0.4,
-      topP: 0.8,
-    },
-  };
+      top_p: 0.8,
+    }),
+    signal: AbortSignal.timeout(55_000),
+  }).catch((error: unknown) => {
+    console.error("Adaption request failed", error);
+    throw new ApiError(502, "Nova is temporarily unavailable. Please try again later.");
+  });
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify(payload),
-    },
-  );
-
-  const geminiData = (await response.json().catch(() => null)) as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{ text?: string }>;
-      };
-    }>;
-    error?: { message?: string };
-  } | null;
-
-  if (!response.ok || !geminiData) {
-    console.error("Gemini request failed", response.status, geminiData?.error?.message);
+  if (!response.ok) {
+    console.error("Adaption request failed", response.status, await response.text().catch(() => ""));
     throw new ApiError(502, "Nova is temporarily unavailable. Please try again later.");
   }
 
-  const text =
-    geminiData.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text ?? "")
-      .join("")
-      .trim() ?? "";
+  const completion = (await response.json().catch(() => null)) as {
+    choices?: Array<{ message?: { content?: string | null } }>;
+  } | null;
+  const text = completion?.choices?.[0]?.message?.content?.trim() ?? "";
 
   if (!text) {
     throw new ApiError(502, "Nova could not generate a response right now.");

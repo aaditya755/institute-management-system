@@ -12,7 +12,7 @@ Built with:
 - Tailwind CSS
 - Radix UI
 - Recharts
-- Gemini API
+- Adaption AI API
 
 ## Features
 
@@ -48,7 +48,7 @@ Create a `.env` file in the project root:
 DATABASE_URL="postgresql://user:password@host/db?sslmode=require"
 NEXTAUTH_SECRET="your-secret"
 NEXTAUTH_URL="http://localhost:3000"
-GEMINI_API_KEY="your-gemini-key"
+ADAPTION_API_KEY="your-adaption-key"
 
 NEXT_PUBLIC_APP_NAME="Milestone Coaches"
 NEXT_PUBLIC_APP_TAGLINE="Every Step Forward Counts"
@@ -117,13 +117,13 @@ npm run db:push
 npm run db:seed
 ```
 
-## Gemini Setup
+## Adaption AI Setup
 
-1. Create an API key at [Google AI Studio](https://aistudio.google.com)
+1. Sign in to [Adaption](https://adaptionlabs.ai/app/auth) and create an API key
 2. Add it to:
 
 ```env
-GEMINI_API_KEY="your-key"
+ADAPTION_API_KEY="your-key"
 ```
 
 ## Production Deployment
@@ -134,7 +134,7 @@ GEMINI_API_KEY="your-key"
    - `DATABASE_URL`
    - `NEXTAUTH_SECRET`
    - `NEXTAUTH_URL`
-   - `GEMINI_API_KEY`
+   - `ADAPTION_API_KEY`
    - `NEXT_PUBLIC_APP_NAME`
    - `NEXT_PUBLIC_APP_TAGLINE`
 4. Set build command:
@@ -168,7 +168,7 @@ prisma/
 ## Notes
 
 - Keep `.env` out of Git
-- Do not expose `DATABASE_URL`, `NEXTAUTH_SECRET`, or `GEMINI_API_KEY`
+- Do not expose `DATABASE_URL`, `NEXTAUTH_SECRET`, or `ADAPTION_API_KEY`
 - Rotate secrets before production if they were shared anywhere publicly
 
 ## License

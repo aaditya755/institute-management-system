@@ -187,7 +187,7 @@ export default function ChatWidget({ userId, studentName }: ChatWidgetProps) {
               <div className="px-4 pb-2 text-right text-[10px] text-brand-muted">{characterCount} characters</div>
             ) : null}
             <footer className="h-8 border-t border-brand-border px-4 text-center text-[10px] leading-8 text-brand-muted">
-              Powered by Gemini · Nova by Milestone Coaches
+              Powered by Adaption · Nova by Milestone Coaches
             </footer>
           </div>
         </section>
