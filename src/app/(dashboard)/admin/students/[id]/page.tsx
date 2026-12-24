@@ -1,5 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2, CreditCard, FileBarChart2, GraduationCap, Trash2 } from "lucide-react";
+import ConfirmDelete from "@/components/common/ConfirmDelete";
+import AddFeeDialog from "@/components/fees/AddFeeDialog";
+import PaymentModal from "@/components/fees/PaymentModal";
+import { feeBalance, feeTotals } from "@/lib/fees";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import {
@@ -47,6 +52,9 @@ export default async function StudentDetailsPage({ params }: StudentDetailsPageP
         orderBy: {
           installmentNo: "asc",
         },
+        include: {
+          payments: true,
+        },
       },
       results: {
         include: {
@@ -75,9 +83,7 @@ export default async function StudentDetailsPage({ params }: StudentDetailsPageP
   const attendanceTotal = student.attendance.length;
   const presentCount = student.attendance.filter((item) => item.status === "PRESENT").length;
   const attendancePercentage = attendanceTotal === 0 ? 0 : (presentCount / attendanceTotal) * 100;
-  const feesPaid = student.fees
-    .filter((fee) => fee.status === "PAID")
-    .reduce((sum, fee) => sum + fee.amount, 0);
+  const feesPaid = feeTotals(student.fees).paid;
   const examsTaken = student.results.length;
   const lastGrade = student.results[0]?.grade ?? "N/A";
 
@@ -134,12 +140,12 @@ export default async function StudentDetailsPage({ params }: StudentDetailsPageP
               <h2 className="font-outfit text-xl font-semibold text-white">Overview</h2>
               <p className="text-sm text-brand-muted">Personal and academic details</p>
             </div>
-            <button
-              type="button"
+            <Link
+              href={`/admin/students/${student.id}/edit`}
               className="rounded-xl border border-brand-border px-3 py-2 text-sm text-brand-muted transition hover:border-violet-500 hover:text-white"
             >
               Edit
-            </button>
+            </Link>
           </div>
 
           <div className="space-y-4 text-sm">
@@ -197,8 +203,13 @@ export default async function StudentDetailsPage({ params }: StudentDetailsPageP
           </div>
 
           <div className="premium-card rounded-3xl p-6">
-            <h2 className="font-outfit text-xl font-semibold text-white">Fees</h2>
-            <p className="mt-1 text-sm text-brand-muted">Installment timeline and payment progress.</p>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="font-outfit text-xl font-semibold text-white">Fees</h2>
+                <p className="mt-1 text-sm text-brand-muted">Installment timeline and payment progress.</p>
+              </div>
+              <AddFeeDialog students={[{ id: student.id, name: student.user.name, rollNo: student.rollNo }]} />
+            </div>
             <div className="mt-5 space-y-4">
               {student.fees.map((fee) => (
                 <div key={fee.id} className="rounded-2xl border border-white/5 bg-white/[0.02] p-4">
@@ -226,7 +237,17 @@ export default async function StudentDetailsPage({ params }: StudentDetailsPageP
                         {fee.paidDate ? ` · Paid ${formatDate(fee.paidDate)}` : ""}
                       </p>
                     </div>
-                    <div className="font-outfit text-2xl font-semibold text-white">{formatCurrency(fee.amount)}</div>
+                    <div className="flex items-center gap-4">
+                      <div className="text-right">
+                        <div className="font-outfit text-2xl font-semibold text-white">{formatCurrency(fee.amount)}</div>
+                        {fee.status === "PARTIAL" ? (
+                          <p className="text-xs text-amber-300">{formatCurrency(feeBalance(fee))} left</p>
+                        ) : null}
+                      </div>
+                      {fee.status !== "PAID" ? (
+                        <PaymentModal feeId={fee.id} studentName={student.user.name} balance={feeBalance(fee)} />
+                      ) : null}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -280,13 +301,22 @@ export default async function StudentDetailsPage({ params }: StudentDetailsPageP
               For safety, type <span className="font-mono text-white">{student.user.name}</span> in the final dialog before deleting.
             </p>
           </div>
-          <button
-            type="button"
-            className="inline-flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300 transition hover:bg-red-500/15"
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete Student
-          </button>
+          <ConfirmDelete
+            url={`/api/students/${student.id}`}
+            name={student.user.name}
+            description="This deletes the student's login, attendance, fees and results. It cannot be undone."
+            requireTyping
+            redirectTo="/admin/students"
+            trigger={
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300 transition hover:bg-red-500/15"
+              >
+                <Trash2 className="h-4 w-4" />
+                Delete Student
+              </button>
+            }
+          />
         </div>
       </div>
     </section>

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Eye, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Eye, Pencil, Plus, Search } from "lucide-react";
+import ConfirmDelete from "@/components/common/ConfirmDelete";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatDate, getInitials } from "@/lib/utils";
@@ -16,7 +17,7 @@ type StudentsPageProps = {
 export default async function AdminStudentsPage({ searchParams }: StudentsPageProps) {
   await requireRole("ADMIN");
 
-  const page = Math.max(1, Number(searchParams?.page ?? "1"));
+  const page = Math.max(1, Math.trunc(Number(searchParams?.page)) || 1);
   const limit = 10;
   const search = searchParams?.search?.trim() ?? "";
   const batchId = searchParams?.batchId ?? "";
@@ -214,19 +215,18 @@ export default async function AdminStudentsPage({ searchParams }: StudentsPagePr
                           <Eye className="h-4 w-4" />
                         </Link>
                         <Link
-                          href={`/admin/students/${student.id}`}
+                          href={`/admin/students/${student.id}/edit`}
                           aria-label={`Edit ${student.user.name}`}
                           className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-violet-500 hover:text-white"
                         >
                           <Pencil className="h-4 w-4" />
                         </Link>
-                        <button
-                          type="button"
-                          aria-label={`Delete ${student.user.name}`}
-                          className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-red-500 hover:text-red-300"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <ConfirmDelete
+                          url={`/api/students/${student.id}`}
+                          name={student.user.name}
+                          description="This deletes the student's login, attendance, fees and results. It cannot be undone."
+                          requireTyping
+                        />
                       </div>
                     </td>
                   </tr>

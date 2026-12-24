@@ -1,6 +1,6 @@
-import { format } from "date-fns";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { currentHour, formatDateKey, toDateKey } from "@/lib/dates";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -26,7 +26,7 @@ export function formatCurrency(amount: number) {
 }
 
 export function formatDate(date: Date | string) {
-  return format(new Date(date), "dd MMM yyyy");
+  return formatDateKey(toDateKey(date));
 }
 
 export function formatTime(time: string) {
@@ -67,7 +67,7 @@ export function getAttendanceColor(status: string) {
 }
 
 export function getGreeting() {
-  const hour = new Date().getHours();
+  const hour = currentHour();
   if (hour < 12) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";

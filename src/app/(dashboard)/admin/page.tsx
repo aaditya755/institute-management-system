@@ -1,13 +1,13 @@
 import { Activity, GraduationCap, TrendingUp, Users } from "lucide-react";
-import { endOfMonth, format, startOfMonth, subDays, subMonths } from "date-fns";
-import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
+import { getDashboardStats } from "@/lib/dashboard";
+import { daysUntil } from "@/lib/dates";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 function getTrend(current: number, previous: number) {
-  if (previous === 0) return "+100%";
+  if (previous === 0) return "No data for last month";
   const change = ((current - previous) / previous) * 100;
-  return `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`;
+  return `${change >= 0 ? "+" : ""}${change.toFixed(1)}% vs last month`;
 }
 
 function ChartBar({
@@ -81,7 +81,7 @@ function AttendanceTrend({
       <div className="mt-3 grid grid-cols-5 gap-2 text-xs text-brand-muted md:grid-cols-6">
         {data.slice(-6).map((item) => (
           <div key={item.date} className="rounded-xl border border-white/5 bg-white/[0.02] px-2 py-2 text-center">
-            <div>{format(new Date(item.date), "dd MMM")}</div>
+            <div>{formatDate(item.date).slice(0, 6)}</div>
             <div className="mt-1 font-mono text-white">{item.percentage.toFixed(0)}%</div>
           </div>
         ))}
@@ -92,135 +92,40 @@ function AttendanceTrend({
 
 export default async function AdminDashboardPage() {
   await requireRole("ADMIN");
-
-  const now = new Date();
-  const monthStart = startOfMonth(now);
-  const previousMonthStart = startOfMonth(subMonths(now, 1));
-  const previousMonthEnd = endOfMonth(subMonths(now, 1));
-
-  const [
-    totalStudents,
-    totalFaculty,
-    currentMonthFees,
-    previousMonthFees,
-    attendanceRecords,
-    previousAttendanceRecords,
-    recentEnrollments,
-    topDues,
-    monthlyFeeData,
-  ] = await Promise.all([
-    prisma.student.count(),
-    prisma.faculty.count(),
-    prisma.fee.aggregate({
-      _sum: { amount: true },
-      where: { status: "PAID", paidDate: { gte: monthStart } },
-    }),
-    prisma.fee.aggregate({
-      _sum: { amount: true },
-      where: { status: "PAID", paidDate: { gte: previousMonthStart, lte: previousMonthEnd } },
-    }),
-    prisma.attendance.findMany({
-      where: { date: { gte: monthStart } },
-      select: { status: true },
-    }),
-    prisma.attendance.findMany({
-      where: { date: { gte: previousMonthStart, lte: previousMonthEnd } },
-      select: { status: true },
-    }),
-    prisma.student.findMany({
-      take: 5,
-      orderBy: { enrolledAt: "desc" },
-      include: {
-        user: { select: { name: true } },
-        batch: { select: { name: true } },
-      },
-    }),
-    prisma.fee.findMany({
-      where: { status: { in: ["UNPAID", "PARTIAL"] }, dueDate: { lt: now } },
-      orderBy: { dueDate: "asc" },
-      take: 5,
-      include: {
-        student: { include: { user: { select: { name: true } } } },
-      },
-    }),
-    Promise.all(
-      Array.from({ length: 6 }, async (_, index) => {
-        const date = subMonths(now, 5 - index);
-        const start = startOfMonth(date);
-        const end = endOfMonth(date);
-        const feeAggregate = await prisma.fee.aggregate({
-          _sum: { amount: true },
-          where: { status: "PAID", paidDate: { gte: start, lte: end } },
-        });
-
-        return { month: format(date, "MMM"), amount: feeAggregate._sum.amount ?? 0 };
-      }),
-    ),
-  ]);
-
-  const currentRevenue = currentMonthFees._sum.amount ?? 0;
-  const previousRevenue = previousMonthFees._sum.amount ?? 0;
-  const currentAttendance =
-    attendanceRecords.length === 0
-      ? 0
-      : (attendanceRecords.filter((record) => record.status === "PRESENT").length / attendanceRecords.length) * 100;
-  const previousAttendance =
-    previousAttendanceRecords.length === 0
-      ? 0
-      : (previousAttendanceRecords.filter((record) => record.status === "PRESENT").length / previousAttendanceRecords.length) * 100;
-
-  const attendanceTrend = await Promise.all(
-    Array.from({ length: 30 }, async (_, index) => {
-      const date = subDays(now, 29 - index);
-      const dayStart = new Date(date);
-      dayStart.setHours(0, 0, 0, 0);
-      const dayEnd = new Date(date);
-      dayEnd.setHours(23, 59, 59, 999);
-
-      const records = await prisma.attendance.findMany({
-        where: { date: { gte: dayStart, lte: dayEnd } },
-        select: { status: true },
-      });
-
-      const percentage =
-        records.length === 0 ? 0 : (records.filter((record) => record.status === "PRESENT").length / records.length) * 100;
-
-      return { date: dayStart.toISOString(), percentage };
-    }),
-  );
+  const stats = await getDashboardStats();
 
   const statCards = [
     {
       title: "Total Students",
-      value: totalStudents.toString(),
+      value: stats.totalStudents.toString(),
       icon: Users,
       tint: "text-violet-300 bg-violet-500/10",
-      trend: "+8.4% vs last month",
+      trend: `${stats.newStudents} joined this month`,
     },
     {
       title: "Active Faculty",
-      value: totalFaculty.toString(),
+      value: stats.totalFaculty.toString(),
       icon: GraduationCap,
       tint: "text-amber-300 bg-amber-500/10",
-      trend: "+3.2% vs last month",
+      trend: `${stats.newFaculty} joined this month`,
     },
     {
       title: "Revenue (Month)",
-      value: formatCurrency(currentRevenue),
+      value: formatCurrency(stats.monthlyRevenue),
       icon: TrendingUp,
       tint: "text-emerald-300 bg-emerald-500/10",
-      trend: `${getTrend(currentRevenue, previousRevenue)} vs last month`,
+      trend: getTrend(stats.monthlyRevenue, stats.previousRevenue),
     },
     {
       title: "Avg Attendance",
-      value: `${currentAttendance.toFixed(1)}%`,
+      value: `${stats.avgAttendance.toFixed(1)}%`,
       icon: Activity,
       tint: "text-violet-300 bg-violet-500/10",
-      trend: `${getTrend(currentAttendance, previousAttendance)} vs last month`,
+      trend: getTrend(stats.avgAttendance, stats.previousAttendance),
     },
   ];
 
-  const feeMax = Math.max(...monthlyFeeData.map((item) => item.amount), 1);
+  const feeMax = Math.max(...stats.monthlyFeeData.map((item) => item.amount), 1);
 
   return (
     <section className="space-y-6">
@@ -251,14 +156,14 @@ export default async function AdminDashboardPage() {
             <p className="text-sm text-brand-muted">Collections from the last six months</p>
           </div>
           <div className="flex min-h-[240px] items-end gap-3">
-            {monthlyFeeData.map((item) => (
+            {stats.monthlyFeeData.map((item) => (
               <ChartBar key={item.month} label={item.month} value={item.amount} max={feeMax} />
             ))}
           </div>
         </div>
 
         <div className="fade-up fade-up-5 xl:col-span-2">
-          <AttendanceTrend data={attendanceTrend} />
+          <AttendanceTrend data={stats.attendanceTrend} />
         </div>
       </div>
 
@@ -269,11 +174,11 @@ export default async function AdminDashboardPage() {
             <p className="text-sm text-brand-muted">Latest students who joined Milestone Coaches</p>
           </div>
           <div className="space-y-3">
-            {recentEnrollments.map((student) => (
+            {stats.recentEnrollments.map((student) => (
               <div key={student.id} className="flex items-center justify-between rounded-2xl border border-white/5 bg-white/[0.02] px-4 py-3">
                 <div>
-                  <p className="font-medium text-white">{student.user.name}</p>
-                  <p className="text-sm text-brand-muted">{student.batch.name}</p>
+                  <p className="font-medium text-white">{student.name}</p>
+                  <p className="text-sm text-brand-muted">{student.batch}</p>
                 </div>
                 <span className="text-sm text-brand-muted">{formatDate(student.enrolledAt)}</span>
               </div>
@@ -287,13 +192,13 @@ export default async function AdminDashboardPage() {
             <p className="text-sm text-brand-muted">Most urgent overdue fee installments</p>
           </div>
           <div className="space-y-3">
-            {topDues.map((fee) => {
-              const overdueDays = Math.max(1, Math.ceil((now.getTime() - fee.dueDate.getTime()) / (1000 * 60 * 60 * 24)));
+            {stats.topDues.map((fee) => {
+              const overdueDays = -daysUntil(fee.dueDate);
 
               return (
                 <div key={fee.id} className="flex items-center justify-between rounded-2xl border border-red-500/10 bg-red-500/[0.03] px-4 py-3">
                   <div>
-                    <p className="font-medium text-white">{fee.student.user.name}</p>
+                    <p className="font-medium text-white">{fee.studentName}</p>
                     <p className="text-sm text-brand-muted">{formatCurrency(fee.amount)}</p>
                   </div>
                   <span className="text-sm text-red-400">{overdueDays} days overdue</span>

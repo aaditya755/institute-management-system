@@ -216,10 +216,15 @@ body::before {
   animation: bounce-dot 1.2s infinite ease-in-out;
 }
 
+input[type="date"],
+input[type="month"],
+input[type="time"] {
+  color-scheme: dark;
+}
+
 @media print {
   body {
-    background: #ffffff;
-    color: #000000;
+    background: #ffffff !important;
   }
 
   body::before,
@@ -227,9 +232,18 @@ body::before {
     display: none !important;
   }
 
-  .print-results {
+  .premium-card {
     background: #ffffff !important;
     box-shadow: none !important;
     border: 1px solid #dddddd !important;
+    transition: none !important;
+  }
+
+  .premium-card * {
+    color: #000000 !important;
+  }
+
+  .print-results {
+    break-inside: auto;
   }
 }

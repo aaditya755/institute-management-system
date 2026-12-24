@@ -1,9 +1,9 @@
 import { CalendarClock, CreditCard, Medal } from "lucide-react";
+import { daysUntil, todayWeekDay } from "@/lib/dates";
+import { feeBalance } from "@/lib/fees";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatCurrency, formatDate, formatTime } from "@/lib/utils";
-
-const dayMap = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export default async function StudentDashboardPage() {
   const session = await requireRole("STUDENT");
@@ -20,16 +20,9 @@ export default async function StudentDashboardPage() {
       },
       batch: {
         include: {
-          faculty: {
-            include: {
-              user: {
-                select: {
-                  name: true,
-                },
-              },
-            },
+          timetables: {
+            include: { faculty: { select: { user: { select: { name: true } } } } },
           },
-          timetables: true,
           exams: {
             orderBy: {
               date: "asc",
@@ -41,6 +34,9 @@ export default async function StudentDashboardPage() {
       fees: {
         orderBy: {
           dueDate: "asc",
+        },
+        include: {
+          payments: true,
         },
       },
       results: {
@@ -73,9 +69,11 @@ export default async function StudentDashboardPage() {
       : (student.attendance.filter((item) => item.status === "PRESENT").length / student.attendance.length) * 100;
   const nextFeeDue = student.fees.find((fee) => fee.status !== "PAID") ?? null;
   const lastGrade = student.results[0]?.grade ?? "N/A";
-  const todaysDay = dayMap[new Date().getDay()];
-  const todaysSchedule = student.batch.timetables.filter((item) => item.day === todaysDay);
-  const upcomingExams = student.batch.exams.filter((exam) => new Date(exam.date) >= new Date()).slice(0, 3);
+  const todaysDay = todayWeekDay();
+  const todaysSchedule = student.batch.timetables
+    .filter((item) => item.day === todaysDay)
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const upcomingExams = student.batch.exams.filter((exam) => daysUntil(exam.date) >= 0).slice(0, 3);
   const recentResults = student.results.slice(0, 3);
 
   return (
@@ -114,7 +112,7 @@ export default async function StudentDashboardPage() {
             <span className="text-sm">Next Fee Due</span>
           </div>
           <p className="mt-4 font-outfit text-3xl font-semibold text-white">
-            {nextFeeDue ? formatCurrency(nextFeeDue.amount) : "None"}
+            {nextFeeDue ? formatCurrency(feeBalance(nextFeeDue)) : "None"}
           </p>
           <p className="mt-2 text-sm text-brand-muted">
             {nextFeeDue ? formatDate(nextFeeDue.dueDate) : "All installments cleared"}
@@ -148,7 +146,7 @@ export default async function StudentDashboardPage() {
                 <div key={slot.id} className="rounded-2xl border border-white/5 bg-white/[0.02] px-4 py-3">
                   <p className="font-medium text-white">{slot.subject}</p>
                   <p className="mt-1 text-sm text-brand-muted">
-                    {formatTime(slot.startTime)} - {formatTime(slot.endTime)} · {student.batch.faculty.user.name}
+                    {formatTime(slot.startTime)} - {formatTime(slot.endTime)} · {slot.faculty.user.name}
                   </p>
                 </div>
               ))
@@ -166,10 +164,7 @@ export default async function StudentDashboardPage() {
           <div className="mt-5 space-y-3">
             {upcomingExams.length > 0 ? (
               upcomingExams.map((exam) => {
-                const daysRemaining = Math.max(
-                  0,
-                  Math.ceil((new Date(exam.date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)),
-                );
+                const daysRemaining = daysUntil(exam.date);
 
                 return (
                   <div key={exam.id} className="rounded-2xl border border-white/5 bg-white/[0.02] px-4 py-3">
@@ -181,7 +176,7 @@ export default async function StudentDashboardPage() {
                         </p>
                       </div>
                       <span className="rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
-                        {daysRemaining} days
+                        {daysRemaining === 0 ? "Today" : daysRemaining === 1 ? "1 day" : `${daysRemaining} days`}
                       </span>
                     </div>
                   </div>

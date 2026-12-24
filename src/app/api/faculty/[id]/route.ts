@@ -1,138 +1,70 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import bcrypt from "bcryptjs";
+import { NextResponse } from "next/server";
+import { ApiError, parseBody, requireUser, route } from "@/lib/api";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "@/lib/auth-helpers";
+import { updateFacultySchema } from "@/lib/validation";
 
-const updateFacultySchema = z.object({
-  name: z.string().min(2),
-  email: z.string().email(),
-  qualification: z.string().min(3),
-  salary: z.number().positive(),
-  subjects: z.array(z.string()).min(1),
-});
+type Context = { params: { id: string } };
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
+export const GET = route<Context>(async (_request, { params }) => {
+  await requireUser("ADMIN");
   const faculty = await prisma.faculty.findUnique({
     where: { id: params.id },
     include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
+      user: { select: { id: true, name: true, email: true } },
       batches: true,
-      exams: {
-        select: {
-          id: true,
-        },
-      },
+      _count: { select: { exams: true } },
     },
   });
+  if (!faculty) throw new ApiError(404, "Faculty not found");
+  return NextResponse.json({ faculty: { ...faculty, examCount: faculty._count.exams } });
+});
 
-  if (!faculty) {
-    return NextResponse.json({ error: "Faculty not found" }, { status: 404 });
-  }
+export const PUT = route<Context>(async (request, { params }) => {
+  await requireUser("ADMIN");
+  const { name, email, password, ...details } = await parseBody(request, updateFacultySchema);
+  const hashedPassword = password ? await bcrypt.hash(password, 10) : undefined;
 
-  return NextResponse.json({
-    faculty: {
-      ...faculty,
-      examCount: faculty.exams.length,
-    },
-  });
-}
-
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const body = await request.json().catch(() => null);
-  const parsed = updateFacultySchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
-
-  const existing = await prisma.faculty.findUnique({
+  const faculty = await prisma.faculty.update({
     where: { id: params.id },
-    select: { userId: true },
+    data: { ...details, user: { update: { name, email, password: hashedPassword } } },
+    include: { user: { select: { name: true, email: true } } },
   });
-  if (!existing) {
-    return NextResponse.json({ error: "Faculty not found" }, { status: 404 });
-  }
-
-  const faculty = await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: existing.userId },
-      data: {
-        name: parsed.data.name,
-        email: parsed.data.email,
-      },
-    });
-
-    return tx.faculty.update({
-      where: { id: params.id },
-      data: {
-        qualification: parsed.data.qualification,
-        salary: parsed.data.salary,
-        subjects: parsed.data.subjects,
-      },
-      include: {
-        user: {
-          select: {
-            name: true,
-            email: true,
-          },
-        },
-      },
-    });
-  });
-
   return NextResponse.json({ faculty });
-}
+});
 
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+export const DELETE = route<Context>(async (_request, { params }) => {
+  await requireUser("ADMIN");
 
-  const existing = await prisma.faculty.findUnique({
-    where: { id: params.id },
-    select: { userId: true },
-  });
-  if (!existing) {
-    return NextResponse.json({ error: "Faculty not found" }, { status: 404 });
-  }
+  await prisma.$transaction(async (tx) => {
+    const faculty = await tx.faculty.findUnique({
+      where: { id: params.id },
+      select: {
+        userId: true,
+        batches: { select: { name: true } },
+        timetables: { select: { batch: { select: { name: true } } } },
+      },
+    });
+    if (!faculty) throw new ApiError(404, "Faculty not found");
+    if (faculty.batches.length > 0) {
+      const names = faculty.batches.map((batch) => batch.name).join(", ");
+      throw new ApiError(409, `Assign another faculty member to ${names} first`);
+    }
+    if (faculty.timetables.length > 0) {
+      const names = Array.from(new Set(faculty.timetables.map((slot) => slot.batch.name))).join(", ");
+      throw new ApiError(409, `Change their timetable slots in ${names} first`);
+    }
 
-  await prisma.user.delete({
-    where: { id: existing.userId },
+    // Past exams and their results stay, under the faculty member who now teaches the batch.
+    const exams = await tx.exam.findMany({
+      where: { facultyId: params.id },
+      select: { id: true, batch: { select: { facultyId: true } } },
+    });
+    for (const exam of exams) {
+      await tx.exam.update({ where: { id: exam.id }, data: { facultyId: exam.batch.facultyId } });
+    }
+    await tx.user.delete({ where: { id: faculty.userId } });
   });
 
   return NextResponse.json({ success: true });
-}
+});

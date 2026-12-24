@@ -4,13 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MessageContent from "@/components/chatbot/MessageContent";
-import { useChatbot } from "@/hooks/useChatbot";
+import { OPEN_CHAT_EVENT, useChatbot } from "@/hooks/useChatbot";
 
 type ChatWidgetProps = {
   userId: string;
   studentName: string;
-  batchName: string;
-  subjects: string[];
 };
 
 const suggestions = [
@@ -20,27 +18,24 @@ const suggestions = [
   "Exam strategy",
 ];
 
-export default function ChatWidget({
-  userId,
-  studentName,
-  batchName,
-  subjects,
-}: ChatWidgetProps) {
+export default function ChatWidget({ userId, studentName }: ChatWidgetProps) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const { messages, isLoading, error, sendMessage, clearChat } = useChatbot({
-    userId,
-    studentName,
-    batchName,
-    subjects,
-  });
+  const { messages, isLoading, error, sendMessage, clearChat } = useChatbot({ userId });
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, open]);
+
+  useEffect(() => {
+    const openChat = () => setOpen(true);
+    if (new URLSearchParams(window.location.search).get("chat") === "open") openChat();
+    window.addEventListener(OPEN_CHAT_EVENT, openChat);
+    return () => window.removeEventListener(OPEN_CHAT_EVENT, openChat);
+  }, []);
 
   const canSend = input.trim().length > 0 && !isLoading;
   const characterCount = input.trim().length;
@@ -62,7 +57,7 @@ export default function ChatWidget({
 
   const submit = async () => {
     const content = input.trim();
-    if (!content) return;
+    if (!content || isLoading) return;
     setInput("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -75,7 +70,7 @@ export default function ChatWidget({
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className={`fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-violet-600 text-white shadow-lg shadow-violet-500/25 transition hover:bg-violet-700 md:bottom-6 md:right-6 ${
+        className={`fixed print:hidden bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-violet-600 text-white shadow-lg shadow-violet-500/25 transition hover:bg-violet-700 md:bottom-6 md:right-6 ${
           open ? "" : "animate-pulse-ring"
         } max-md:bottom-20 max-md:right-4`}
         aria-label={open ? "Close Nova chat" : "Open Nova chat"}

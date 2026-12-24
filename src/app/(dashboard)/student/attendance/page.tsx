@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { addMonths, eachDayOfInterval, endOfMonth, format, isSameDay, startOfMonth, subMonths } from "date-fns";
+import { addMonths, eachDayOfInterval, endOfMonth, format, startOfMonth, subMonths } from "date-fns";
 import { toast } from "sonner";
+import { apiRequest } from "@/lib/client-api";
+import { toDateKey } from "@/lib/dates";
 
 type AttendanceItem = {
   id: string;
@@ -24,23 +26,29 @@ export default function StudentAttendancePage() {
   const year = cursor.getFullYear();
 
   useEffect(() => {
+    let cancelled = false;
     const loadAttendance = async () => {
       try {
-        const response = await fetch(`/api/attendance?month=${month}&year=${year}`);
-        const data = (await response.json()) as { attendance?: AttendanceItem[] };
-        setAttendance(data.attendance ?? []);
+        const data = await apiRequest<{ attendance?: AttendanceItem[] }>(`/api/attendance?month=${month}&year=${year}`);
+        if (!cancelled) setAttendance(data.attendance ?? []);
       } catch {
         toast.error("✗ Unable to load attendance");
       }
     };
 
     void loadAttendance();
+    return () => {
+      cancelled = true;
+    };
   }, [month, year]);
 
   const days = eachDayOfInterval({
     start: startOfMonth(cursor),
     end: endOfMonth(cursor),
   });
+
+  // The week starts on Monday, so Sunday (0) is the last column.
+  const leadingBlanks = (days[0].getDay() + 6) % 7;
 
   const stats = useMemo(() => {
     const present = attendance.filter((item) => item.status === "PRESENT").length;
@@ -90,18 +98,21 @@ export default function StudentAttendancePage() {
         </div>
 
         <div className="mt-4 grid grid-cols-7 gap-3">
+          {Array.from({ length: leadingBlanks }, (_, index) => (
+            <div key={`blank-${index}`} aria-hidden="true" />
+          ))}
           {days.map((day) => {
-            const matched = attendance.find((item) => isSameDay(new Date(item.date), day));
-            const today = isSameDay(day, new Date());
-            const weekday = day.getDay();
-            const shifted = weekday === 0 ? 6 : weekday - 1;
+            const key = format(day, "yyyy-MM-dd");
+            const matched = attendance.find((item) => toDateKey(item.date) === key);
+            const today = key === toDateKey();
 
             return (
               <div
-                key={day.toISOString()}
+                key={key}
+                title={matched?.status}
                 className={`min-h-24 rounded-2xl border p-3 ${
                   today ? "border-violet-500 bg-violet-500/10" : "border-brand-border bg-white/[0.02]"
-                } ${shifted === 6 ? "" : ""}`}
+                }`}
               >
                 <div className="text-sm text-white">{format(day, "d")}</div>
                 {matched ? (

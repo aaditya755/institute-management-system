@@ -1,141 +1,65 @@
-import { NextRequest, NextResponse } from "next/server";
-import { endOfMonth, startOfMonth } from "date-fns";
-import { z } from "zod";
+import { NextResponse } from "next/server";
+import { requireBatchAccess } from "@/lib/access";
+import { ApiError, parseBody, parseMonth, requireUser, route } from "@/lib/api";
+import { addDays, fromDateKey, isDateKey, monthRange } from "@/lib/dates";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "@/lib/auth-helpers";
+import { attendanceSchema } from "@/lib/validation";
 
-const bulkAttendanceSchema = z.object({
-  batchId: z.string().min(1),
-  date: z.string().min(1),
-  records: z.array(
-    z.object({
-      studentId: z.string().min(1),
-      status: z.enum(["PRESENT", "ABSENT", "LATE"]),
-    }),
-  ),
-});
-
-export async function GET(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const GET = route(async (request) => {
+  const user = await requireUser();
   const { searchParams } = new URL(request.url);
   const batchId = searchParams.get("batchId");
   const date = searchParams.get("date");
-  const studentId = searchParams.get("studentId");
-  const month = Number(searchParams.get("month"));
-  const year = Number(searchParams.get("year"));
 
-  if (batchId && date) {
-    if (!["ADMIN", "FACULTY"].includes(session.user.role)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+  if (batchId) {
+    await requireBatchAccess(user, batchId);
+    if (!date || !isDateKey(date)) throw new ApiError(400, "date must be a valid date");
 
-    const day = new Date(date);
-    day.setHours(0, 0, 0, 0);
-
-    const nextDay = new Date(day);
-    nextDay.setHours(23, 59, 59, 999);
-
+    const day = fromDateKey(date);
     const attendance = await prisma.attendance.findMany({
-      where: {
-        batchId,
-        date: {
-          gte: day,
-          lte: nextDay,
-        },
-      },
-      include: {
-        student: {
-          include: {
-            user: {
-              select: {
-                name: true,
-              },
-            },
-          },
-        },
-      },
+      where: { batchId, date: { gte: day, lt: addDays(day, 1) } },
+      select: { id: true, studentId: true, status: true, date: true },
     });
-
     return NextResponse.json({ attendance });
   }
 
-  if (!Number.isNaN(month) && !Number.isNaN(year)) {
-    let resolvedStudentId = studentId;
+  const { month, year } = parseMonth(searchParams);
+  const student = await prisma.student.findFirst({
+    where: user.role === "STUDENT" ? { userId: user.id } : { id: searchParams.get("studentId") ?? "" },
+    select: { id: true, batchId: true },
+  });
+  if (!student) throw new ApiError(404, "Student not found");
+  if (user.role !== "STUDENT") await requireBatchAccess(user, student.batchId);
 
-    if (session.user.role === "STUDENT") {
-      const me = await prisma.student.findUnique({
-        where: { userId: session.user.id },
-        select: { id: true },
-      });
-      resolvedStudentId = me?.id ?? "";
-    } else if (!resolvedStudentId) {
-      return NextResponse.json({ error: "studentId is required" }, { status: 400 });
-    }
+  const { start, end } = monthRange(year, month);
+  const attendance = await prisma.attendance.findMany({
+    where: { studentId: student.id, date: { gte: start, lt: end } },
+    orderBy: { date: "asc" },
+  });
+  return NextResponse.json({ attendance });
+});
 
-    const baseDate = new Date(year, month - 1, 1);
-    const attendance = await prisma.attendance.findMany({
-      where: {
-        studentId: resolvedStudentId,
-        date: {
-          gte: startOfMonth(baseDate),
-          lte: endOfMonth(baseDate),
-        },
-      },
-      orderBy: {
-        date: "asc",
-      },
-    });
+export const POST = route(async (request) => {
+  const user = await requireUser("ADMIN", "FACULTY");
+  const { batchId, date: dateValue, records } = await parseBody(request, attendanceSchema);
+  await requireBatchAccess(user, batchId);
 
-    return NextResponse.json({ attendance });
+  const studentIds = Array.from(new Set(records.map((record) => record.studentId)));
+  const enrolled = await prisma.student.count({ where: { batchId, id: { in: studentIds } } });
+  if (enrolled !== records.length) {
+    throw new ApiError(400, "Some students are not in this batch. Reload the page and try again.");
   }
 
-  return NextResponse.json({ error: "Invalid query parameters" }, { status: 400 });
-}
-
-export async function POST(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!["ADMIN", "FACULTY"].includes(session.user.role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const body = await request.json().catch(() => null);
-  const parsed = bulkAttendanceSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
-
-  const attendanceDate = new Date(parsed.data.date);
-  attendanceDate.setHours(0, 0, 0, 0);
-
-  const results = await prisma.$transaction(
-    parsed.data.records.map((record) =>
+  const date = fromDateKey(dateValue);
+  await prisma.$transaction(
+    records.map(({ studentId, status }) =>
       prisma.attendance.upsert({
-        where: {
-          studentId_batchId_date: {
-            studentId: record.studentId,
-            batchId: parsed.data.batchId,
-            date: attendanceDate,
-          },
-        },
-        update: {
-          status: record.status,
-        },
-        create: {
-          studentId: record.studentId,
-          batchId: parsed.data.batchId,
-          date: attendanceDate,
-          status: record.status,
-        },
+        where: { studentId_batchId_date: { studentId, batchId, date } },
+        update: { status },
+        create: { studentId, batchId, date, status },
       }),
     ),
   );
 
-  return NextResponse.json({ count: results.length });
-}
+  return NextResponse.json({ count: records.length });
+});

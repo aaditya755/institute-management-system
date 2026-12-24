@@ -1,39 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 
-export default async function middleware(req: NextRequest) {
-  const pathname = req.nextUrl.pathname;
-  const token = await getToken({
-    req,
-    secret: process.env.NEXTAUTH_SECRET,
-  });
-  const userRole = token?.role as string | undefined;
+async function readToken(req: NextRequest) {
+  const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET;
+  // Over https Auth.js names its cookie "__Secure-authjs.session-token", locally "authjs.session-token".
+  return (
+    (await getToken({ req, secret, secureCookie: true })) ?? (await getToken({ req, secret, secureCookie: false }))
+  );
+}
 
-  if (!token && pathname !== "/login") {
-    const loginUrl = new URL("/login", req.nextUrl.origin);
-    loginUrl.searchParams.set("callbackUrl", req.nextUrl.pathname);
+export default async function middleware(req: NextRequest) {
+  const { pathname, searchParams, origin } = req.nextUrl;
+  const token = await readToken(req);
+
+  if (pathname === "/login") {
+    if (token?.role && !searchParams.has("session")) {
+      return NextResponse.redirect(new URL(`/${token.role.toLowerCase()}`, origin));
+    }
+    return NextResponse.next();
+  }
+
+  if (!token?.role) {
+    const loginUrl = new URL("/login", origin);
+    loginUrl.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  if (pathname === "/login" && userRole) {
-    return NextResponse.redirect(new URL(`/${userRole.toLowerCase()}`, req.nextUrl.origin));
-  }
-
-  if (pathname.startsWith("/admin") && userRole !== "ADMIN") {
-    return NextResponse.redirect(new URL("/login", req.nextUrl.origin));
-  }
-
-  if (pathname.startsWith("/faculty") && userRole !== "FACULTY") {
-    return NextResponse.redirect(new URL("/login", req.nextUrl.origin));
-  }
-
-  if (pathname.startsWith("/student") && userRole !== "STUDENT") {
-    return NextResponse.redirect(new URL("/login", req.nextUrl.origin));
-  }
-
-  return NextResponse.next();
+  const home = `/${token.role.toLowerCase()}`;
+  const isOwnArea = pathname === home || pathname.startsWith(`${home}/`) || pathname.startsWith("/account");
+  return isOwnArea ? NextResponse.next() : NextResponse.redirect(new URL(home, origin));
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/faculty/:path*", "/student/:path*", "/login"],
+  matcher: ["/admin/:path*", "/faculty/:path*", "/student/:path*", "/account/:path*", "/login"],
 };

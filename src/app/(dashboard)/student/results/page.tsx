@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { apiRequest } from "@/lib/client-api";
 import { formatDate } from "@/lib/utils";
 
 type ResultRow = {
@@ -33,8 +34,7 @@ export default function StudentResultsPage() {
   useEffect(() => {
     const loadResults = async () => {
       try {
-        const response = await fetch("/api/results");
-        const data = (await response.json()) as { results?: ResultRow[] };
+        const data = await apiRequest<{ results?: ResultRow[] }>("/api/results");
         setResults(data.results ?? []);
       } catch {
         toast.error("✗ Unable to load results");

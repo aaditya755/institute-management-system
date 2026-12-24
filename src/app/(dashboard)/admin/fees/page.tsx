@@ -1,4 +1,9 @@
 import { AlertTriangle, CheckCircle2, CreditCard } from "lucide-react";
+import ConfirmDelete from "@/components/common/ConfirmDelete";
+import AddFeeDialog from "@/components/fees/AddFeeDialog";
+import PaymentModal from "@/components/fees/PaymentModal";
+import { daysUntil } from "@/lib/dates";
+import { feeBalance, feeTotals } from "@/lib/fees";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -13,10 +18,15 @@ export default async function AdminFeesPage({ searchParams }: FeesPageProps) {
   await requireRole("ADMIN");
 
   const activeTab = searchParams?.tab ?? "all";
-  const now = new Date();
+
+  const students = await prisma.student.findMany({
+    select: { id: true, rollNo: true, user: { select: { name: true } } },
+    orderBy: { user: { name: "asc" } },
+  });
 
   const fees = await prisma.fee.findMany({
     include: {
+      payments: true,
       student: {
         include: {
           user: {
@@ -34,19 +44,23 @@ export default async function AdminFeesPage({ searchParams }: FeesPageProps) {
 
   const filteredFees = fees.filter((fee) => {
     if (activeTab === "all") return true;
-    if (activeTab === "overdue") return fee.status !== "PAID" && fee.dueDate < now;
+    if (activeTab === "overdue") return fee.status !== "PAID" && daysUntil(fee.dueDate) < 0;
     return fee.status.toLowerCase() === activeTab;
   });
 
-  const totalCollected = fees.filter((fee) => fee.status === "PAID").reduce((sum, fee) => sum + fee.amount, 0);
-  const totalPending = fees.filter((fee) => fee.status !== "PAID").reduce((sum, fee) => sum + fee.amount, 0);
-  const overdueCount = fees.filter((fee) => fee.status !== "PAID" && fee.dueDate < now).length;
+  const { paid: totalCollected, pending: totalPending } = feeTotals(fees);
+  const overdueCount = fees.filter((fee) => fee.status !== "PAID" && daysUntil(fee.dueDate) < 0).length;
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="font-outfit text-3xl font-semibold text-white">Fee Management</h1>
-        <p className="mt-1 text-sm text-brand-muted">Track collections, overdue installments, and payment completion.</p>
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="font-outfit text-3xl font-semibold text-white">Fee Management</h1>
+          <p className="mt-1 text-sm text-brand-muted">Track collections, overdue installments, and payment completion.</p>
+        </div>
+        <AddFeeDialog
+          students={students.map((student) => ({ id: student.id, name: student.user.name, rollNo: student.rollNo }))}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -108,7 +122,12 @@ export default async function AdminFeesPage({ searchParams }: FeesPageProps) {
                 <tr key={fee.id} className="border-b border-brand-border/60 hover:bg-[#16162A]">
                   <td className="px-3 py-3 text-white">{fee.student.user.name}</td>
                   <td className="px-3 py-3 text-brand-muted">#{fee.installmentNo}</td>
-                  <td className="px-3 py-3 text-white">{formatCurrency(fee.amount)}</td>
+                  <td className="px-3 py-3 text-white">
+                    {formatCurrency(fee.amount)}
+                    {fee.status === "PARTIAL" ? (
+                      <p className="text-xs text-amber-300">{formatCurrency(feeBalance(fee))} left</p>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-3 text-brand-muted">{formatDate(fee.dueDate)}</td>
                   <td className="px-3 py-3 text-brand-muted">{fee.paidDate ? formatDate(fee.paidDate) : "Not paid"}</td>
                   <td className="px-3 py-3">
@@ -125,12 +144,18 @@ export default async function AdminFeesPage({ searchParams }: FeesPageProps) {
                     </span>
                   </td>
                   <td className="px-3 py-3">
-                    <button
-                      type="button"
-                      className="rounded-xl border border-brand-border px-3 py-2 text-xs text-brand-muted transition hover:border-violet-500 hover:text-white"
-                    >
-                      Mark Paid
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {fee.status !== "PAID" ? (
+                        <PaymentModal feeId={fee.id} studentName={fee.student.user.name} balance={feeBalance(fee)} />
+                      ) : null}
+                      {fee.status === "UNPAID" ? (
+                        <ConfirmDelete
+                          url={`/api/fees/${fee.id}`}
+                          name={`Installment #${fee.installmentNo} for ${fee.student.user.name}`}
+                          description="Use this for a fee that was added by mistake."
+                        />
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}

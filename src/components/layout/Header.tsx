@@ -1,8 +1,11 @@
 "use client";
 
-import { Bell, ChevronRight, LogOut, Menu, Settings, User } from "lucide-react";
+import { ChevronRight, LogOut, Menu, Settings, User } from "lucide-react";
+import { useRef } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
+import Notifications from "@/components/layout/Notifications";
 import { getInitials } from "@/lib/utils";
 
 type HeaderProps = {
@@ -26,6 +29,7 @@ const titles: Record<string, { title: string; breadcrumb: string[] }> = {
   "/faculty/attendance": { title: "Attendance", breadcrumb: ["Faculty", "Attendance"] },
   "/faculty/timetable": { title: "Timetable", breadcrumb: ["Faculty", "Timetable"] },
   "/faculty/exams": { title: "Exams", breadcrumb: ["Faculty", "Exams"] },
+  "/account": { title: "My Account", breadcrumb: ["Account"] },
   "/student": { title: "Dashboard", breadcrumb: ["Student", "Dashboard"] },
   "/student/attendance": { title: "Attendance", breadcrumb: ["Student", "Attendance"] },
   "/student/fees": { title: "Fees", breadcrumb: ["Student", "Fees"] },
@@ -33,10 +37,30 @@ const titles: Record<string, { title: string; breadcrumb: string[] }> = {
   "/student/results": { title: "Results", breadcrumb: ["Student", "Results"] },
 };
 
+const sections: Record<string, { singular: string; plural: string }> = {
+  students: { singular: "Student", plural: "Students" },
+  faculty: { singular: "Faculty Member", plural: "Faculty" },
+  batches: { singular: "Batch", plural: "Batches" },
+  exams: { singular: "Exam", plural: "Exams" },
+};
+
+/** Titles for /admin/<section>/new, /admin/<section>/<id> and /admin/<section>/<id>/edit. */
+function detailTitle(pathname: string) {
+  const [, , sectionName, id, action] = pathname.split("/");
+  const section = sections[sectionName];
+  if (!pathname.startsWith("/admin/") || !section || !id) return null;
+
+  const verb = id === "new" ? "New" : action === "edit" ? "Edit" : "";
+  const title = verb ? `${verb} ${section.singular}` : `${section.singular} Details`;
+  return { title, breadcrumb: ["Admin", section.plural, verb || "Details"] };
+}
+
 export default function Header({ user, onOpenMobileSidebar }: HeaderProps) {
   const pathname = usePathname();
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const closeMenu = () => menuRef.current?.removeAttribute("open");
   const fallbackTitle = pathname.split("/").filter(Boolean).slice(-1)[0] ?? "Dashboard";
-  const resolved = titles[pathname] ?? {
+  const resolved = titles[pathname] ?? detailTitle(pathname) ?? {
     title: fallbackTitle.replace(/-/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
     breadcrumb: pathname.split("/").filter(Boolean).map((segment) =>
       segment.replace(/-/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
@@ -44,7 +68,7 @@ export default function Header({ user, onOpenMobileSidebar }: HeaderProps) {
   };
 
   return (
-    <header className="glass-header sticky top-0 z-30 flex h-16 items-center justify-between px-4 md:px-6">
+    <header className="glass-header print:hidden sticky top-0 z-30 flex h-16 items-center justify-between px-4 md:px-6">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -68,15 +92,9 @@ export default function Header({ user, onOpenMobileSidebar }: HeaderProps) {
       </div>
 
       <div className="flex items-center gap-3">
-        <button
-          type="button"
-          aria-label="Notifications"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 text-brand-muted transition hover:border-violet-500 hover:text-white"
-        >
-          <Bell className="h-4 w-4" />
-        </button>
+        <Notifications />
 
-        <details className="relative">
+        <details ref={menuRef} className="relative">
           <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-violet-600 text-sm font-semibold text-white">
               {getInitials(user.name)}
@@ -88,14 +106,14 @@ export default function Header({ user, onOpenMobileSidebar }: HeaderProps) {
           </summary>
 
           <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-brand-border bg-brand-card p-2 shadow-premium">
-            <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-brand-muted transition hover:bg-white/5 hover:text-white">
+            <Link href="/account" onClick={closeMenu} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-brand-muted transition hover:bg-white/5 hover:text-white">
               <User className="h-4 w-4" />
               Profile
-            </button>
-            <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-brand-muted transition hover:bg-white/5 hover:text-white">
+            </Link>
+            <Link href="/account#password" onClick={closeMenu} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-brand-muted transition hover:bg-white/5 hover:text-white">
               <Settings className="h-4 w-4" />
               Settings
-            </button>
+            </Link>
             <button
               type="button"
               onClick={() => signOut({ callbackUrl: "/login" })}

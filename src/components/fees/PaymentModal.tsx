@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,98 +15,100 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { apiRequest, errorMessage } from "@/lib/client-api";
+import { toDateKey } from "@/lib/dates";
 import { formatCurrency } from "@/lib/utils";
 
 type PaymentModalProps = {
   feeId: string;
   studentName: string;
-  amount: number;
-  defaultPaidDate?: string;
-  triggerLabel?: string;
-  onPaid?: () => void;
+  /** What is still left to pay. */
+  balance: number;
 };
 
-export default function PaymentModal({
-  feeId,
-  studentName,
-  amount,
-  defaultPaidDate,
-  triggerLabel = "Mark Paid",
-  onPaid,
-}: PaymentModalProps) {
+export default function PaymentModal({ feeId, studentName, balance }: PaymentModalProps) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [paidDate, setPaidDate] = useState(defaultPaidDate ?? new Date().toISOString().slice(0, 10));
+  const [amount, setAmount] = useState(String(balance));
+  const [paidDate, setPaidDate] = useState(toDateKey());
   const [saving, setSaving] = useState(false);
 
-  const submit = async () => {
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setSaving(true);
     try {
-      const response = await fetch(`/api/fees/${feeId}/pay`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ paidDate }),
-      });
-
-      if (!response.ok) {
-        const data = (await response.json()) as { error?: string };
-        throw new Error(data.error ?? "Unable to update payment");
-      }
-
-      toast.success("✓ Fee marked as paid");
+      await apiRequest(`/api/fees/${feeId}/pay`, { method: "PATCH", body: { amount: Number(amount), paidDate } });
+      toast.success(Number(amount) < balance ? "✓ Part payment recorded" : "✓ Fee marked as paid");
       setOpen(false);
-      onPaid?.();
+      router.refresh();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Something went wrong";
-      toast.error(`✗ ${message}`);
+      toast.error(`✗ ${errorMessage(error)}`);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setAmount(String(balance));
+        setPaidDate(toDateKey());
+      }}
+    >
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary">
-          {triggerLabel}
-        </Button>
+        <button
+          type="button"
+          className="rounded-xl border border-brand-border px-3 py-2 text-xs text-brand-muted transition hover:border-violet-500 hover:text-white"
+        >
+          Mark Paid
+        </button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Confirm Payment</DialogTitle>
           <DialogDescription>
-            Mark this installment as paid for {studentName}. The amount due is {formatCurrency(amount)}.
+            {studentName} has {formatCurrency(balance)} left to pay on this installment. Enter a smaller amount to record a
+            part payment.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-brand-border bg-white/[0.02] p-4">
-            <p className="text-sm text-brand-muted">Student</p>
-            <p className="mt-1 font-medium text-white">{studentName}</p>
-            <p className="mt-3 text-sm text-brand-muted">Amount</p>
-            <p className="mt-1 font-medium text-white">{formatCurrency(amount)}</p>
+        <form className="mt-4 space-y-4" onSubmit={submit}>
+          <div className="space-y-2">
+            <Label htmlFor="amount">Amount Received</Label>
+            <Input
+              id="amount"
+              type="number"
+              min="0.01"
+              max={balance}
+              step="0.01"
+              required
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
           </div>
-
           <div className="space-y-2">
             <Label htmlFor="paidDate">Paid Date</Label>
             <Input
               id="paidDate"
               type="date"
+              max={toDateKey()}
+              required
               value={paidDate}
               onChange={(event) => setPaidDate(event.target.value)}
             />
           </div>
-        </div>
 
-        <DialogFooter>
-          <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button type="button" onClick={submit} disabled={saving}>
-            {saving ? "Saving..." : "Confirm Payment"}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving..." : "Confirm Payment"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

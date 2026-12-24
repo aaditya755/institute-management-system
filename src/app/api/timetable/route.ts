@@ -1,102 +1,66 @@
+import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { ApiError, parseBody, requireUser, route } from "@/lib/api";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "@/lib/auth-helpers";
+import { assertSlotIsFree } from "@/lib/schedule";
+import { slotSchema } from "@/lib/validation";
 
-const createSlotSchema = z.object({
-  batchId: z.string().min(1),
-  facultyId: z.string().min(1),
-  day: z.string().min(1),
-  startTime: z.string().min(1),
-  endTime: z.string().min(1),
-  subject: z.string().min(1),
-});
-
-export async function GET(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const GET = route(async (request) => {
+  const user = await requireUser();
   const { searchParams } = new URL(request.url);
-  const batchId = searchParams.get("batchId");
-  const facultyId = searchParams.get("facultyId");
 
-  const where =
-    session.user.role === "FACULTY"
-      ? { faculty: { userId: session.user.id } }
-      : session.user.role === "STUDENT"
-        ? { batch: { students: { some: { userId: session.user.id } } } }
-        : {
-            ...(batchId ? { batchId } : {}),
-            ...(facultyId ? { facultyId } : {}),
-          };
+  let where: Prisma.TimetableWhereInput;
+  if (user.role === "FACULTY") {
+    where = { faculty: { userId: user.id } };
+  } else if (user.role === "STUDENT") {
+    where = { batch: { students: { some: { userId: user.id } } } };
+  } else {
+    where = {
+      batchId: searchParams.get("batchId") ?? undefined,
+      facultyId: searchParams.get("facultyId") ?? undefined,
+    };
+  }
 
   const timetable = await prisma.timetable.findMany({
     where,
     include: {
-      batch: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
-      faculty: {
-        include: {
-          user: {
-            select: {
-              name: true,
-            },
-          },
-        },
-      },
+      batch: { select: { id: true, name: true } },
+      faculty: { select: { id: true, user: { select: { name: true } } } },
     },
     orderBy: [{ day: "asc" }, { startTime: "asc" }],
   });
-
   return NextResponse.json({ timetable });
-}
+});
 
-export async function POST(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const body = await request.json().catch(() => null);
-  const parsed = createSlotSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
-
-  const slot = await prisma.timetable.create({
-    data: parsed.data,
+export const POST = route(async (request) => {
+  await requireUser("ADMIN");
+  const data = await parseBody(request, slotSchema);
+  const slot = await prisma.$transaction(async (tx) => {
+    await assertSlotIsFree(tx, data);
+    return tx.timetable.create({ data });
   });
-
   return NextResponse.json({ slot }, { status: 201 });
+});
+
+function slotId(request: NextRequest) {
+  const id = new URL(request.url).searchParams.get("id");
+  if (!id) throw new ApiError(400, "id is required");
+  return id;
 }
 
-export async function DELETE(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ error: "id is required" }, { status: 400 });
-  }
-
-  await prisma.timetable.delete({
-    where: { id },
+export const PUT = route(async (request) => {
+  await requireUser("ADMIN");
+  const id = slotId(request);
+  const data = await parseBody(request, slotSchema);
+  const slot = await prisma.$transaction(async (tx) => {
+    await assertSlotIsFree(tx, data, id);
+    return tx.timetable.update({ where: { id }, data });
   });
+  return NextResponse.json({ slot });
+});
 
+export const DELETE = route(async (request) => {
+  await requireUser("ADMIN");
+  await prisma.timetable.delete({ where: { id: slotId(request) } });
   return NextResponse.json({ success: true });
-}
+});

@@ -5,11 +5,12 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 
 const credentialsSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   password: z.string().min(6),
 });
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  trustHost: true,
   session: {
     strategy: "jwt",
   },
@@ -28,8 +29,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
 
-        const user = await prisma.user.findUnique({
-          where: { email: parsed.data.email },
+        const user = await prisma.user.findFirst({
+          where: { email: { equals: parsed.data.email, mode: "insensitive" } },
         });
 
         if (!user) {
@@ -69,20 +70,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.email = token.email ?? "";
       }
       return session;
-    },
-    authorized({ auth: session, request }) {
-      const pathname = request.nextUrl.pathname;
-      const userRole = session?.user?.role;
-
-      if (pathname === "/login" && userRole) {
-        return Response.redirect(new URL(`/${userRole.toLowerCase()}`, request.nextUrl));
-      }
-
-      if (pathname.startsWith("/admin")) return userRole === "ADMIN";
-      if (pathname.startsWith("/faculty")) return userRole === "FACULTY";
-      if (pathname.startsWith("/student")) return userRole === "STUDENT";
-
-      return true;
     },
   },
 });

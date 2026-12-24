@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
+import AttendanceReport from "@/components/attendance/AttendanceReport";
+import { apiRequest, errorMessage } from "@/lib/client-api";
+import { toDateKey } from "@/lib/dates";
 import { getInitials } from "@/lib/utils";
 
 type BatchCard = {
@@ -34,16 +37,16 @@ const statusStyles: Record<AttendanceStatus, string> = {
 export default function FacultyAttendancePage() {
   const [batches, setBatches] = useState<BatchCard[]>([]);
   const [selectedBatchId, setSelectedBatchId] = useState("");
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState(toDateKey());
   const [records, setRecords] = useState<Record<string, AttendanceStatus>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
 
   useEffect(() => {
     const loadBatches = async () => {
       try {
-        const response = await fetch("/api/batches");
-        const data = (await response.json()) as { batches?: BatchCard[] };
+        const data = await apiRequest<{ batches?: BatchCard[] }>("/api/batches");
         const nextBatches = data.batches ?? [];
         setBatches(nextBatches);
         if (nextBatches[0]) {
@@ -60,27 +63,31 @@ export default function FacultyAttendancePage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedBatchId) return;
+    if (!selectedBatchId || !selectedDate) return;
+    let cancelled = false;
+    setRecords({});
 
     const loadAttendance = async () => {
       try {
-        const response = await fetch(`/api/attendance?batchId=${selectedBatchId}&date=${selectedDate}`);
-        const data = (await response.json()) as {
+        const data = await apiRequest<{
           attendance?: Array<{ studentId: string; status: AttendanceStatus }>;
-        };
+        }>(`/api/attendance?batchId=${selectedBatchId}&date=${selectedDate}`);
 
         const mapped = (data.attendance ?? []).reduce<Record<string, AttendanceStatus>>((accumulator, item) => {
           accumulator[item.studentId] = item.status;
           return accumulator;
         }, {});
 
-        setRecords(mapped);
+        if (!cancelled) setRecords(mapped);
       } catch {
         toast.error("✗ Unable to load attendance");
       }
     };
 
     void loadAttendance();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedBatchId, selectedDate]);
 
   const selectedBatch = useMemo(
@@ -121,27 +128,15 @@ export default function FacultyAttendancePage() {
           status: records[student.id],
         }));
 
-      const response = await fetch("/api/attendance", {
+      await apiRequest("/api/attendance", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          batchId: selectedBatch.id,
-          date: selectedDate,
-          records: payload,
-        }),
+        body: { batchId: selectedBatch.id, date: selectedDate, records: payload },
       });
 
-      if (!response.ok) {
-        const data = (await response.json()) as { error?: string };
-        throw new Error(data.error ?? "Unable to save attendance");
-      }
-
+      setSavedCount((count) => count + 1);
       toast.success("✓ Attendance saved");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Something went wrong";
-      toast.error(`✗ ${message}`);
+      toast.error(`✗ ${errorMessage(error)}`);
     } finally {
       setSaving(false);
     }
@@ -194,6 +189,8 @@ export default function FacultyAttendancePage() {
               </div>
               <input
                 type="date"
+                aria-label="Attendance date"
+                max={toDateKey()}
                 value={selectedDate}
                 onChange={(event) => setSelectedDate(event.target.value)}
                 className="h-11 rounded-xl border border-brand-border bg-brand-dark px-3 text-sm text-white outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/40"
@@ -284,6 +281,8 @@ export default function FacultyAttendancePage() {
               </button>
             </div>
           </div>
+
+          <AttendanceReport batchId={selectedBatch.id} batchName={selectedBatch.name} version={savedCount} />
         </>
       ) : null}
     </section>

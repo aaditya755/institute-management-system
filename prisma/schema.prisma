@@ -107,6 +107,19 @@ model Fee {
   installmentNo Int
   description   String?
   createdAt     DateTime  @default(now())
+  payments      Payment[]
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  feeId     String
+  fee       Fee      @relation(fields: [feeId], references: [id], onDelete: Cascade)
+  amount    Float
+  paidAt    DateTime
+  createdAt DateTime @default(now())
+
+  @@index([feeId])
+  @@index([paidAt])
 }
 
 model Timetable {

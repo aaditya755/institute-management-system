@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { LogOut, LayoutDashboard, Users, GraduationCap, BookOpen, CreditCard, Calendar, FileText, BarChart2, CheckSquare, CalendarDays, Trophy, Sparkles } from "lucide-react";
 import { signOut } from "next-auth/react";
+import { OPEN_CHAT_EVENT } from "@/hooks/useChatbot";
 import { cn, getInitials } from "@/lib/utils";
 
 type Role = "ADMIN" | "FACULTY" | "STUDENT";
@@ -14,6 +15,8 @@ type SidebarProps = {
     name: string;
     email: string;
   };
+  /** Called when a link is followed, so the mobile menu can close. */
+  onNavigate?: () => void;
 };
 
 function Logo() {
@@ -54,11 +57,12 @@ const navByRole = {
     { label: "Fees", href: "/student/fees", icon: CreditCard },
     { label: "Timetable", href: "/student/timetable", icon: Calendar },
     { label: "Results", href: "/student/results", icon: Trophy },
-    { label: "Ask Zara (AI)", href: "#nova-chat", icon: Sparkles },
+    { label: "Ask Nova (AI)", href: "#nova-chat", icon: Sparkles },
   ],
 } satisfies Record<Role, Array<{ label: string; href: string; icon: React.ComponentType<{ className?: string }> }>>;
 
-export default function Sidebar({ role, user }: SidebarProps) {
+export default function Sidebar({ role, user, onNavigate }: SidebarProps) {
+  const router = useRouter();
   const pathname = usePathname();
   const navItems = navByRole[role];
 
@@ -73,16 +77,34 @@ export default function Sidebar({ role, user }: SidebarProps) {
       <nav className="flex-1 space-y-1 px-2">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive = item.href !== "#nova-chat" && (pathname === item.href || pathname.startsWith(`${item.href}/`));
+          const isDashboard = item.href === navItems[0].href;
+          const isActive = pathname === item.href || (!isDashboard && pathname.startsWith(`${item.href}/`));
+          const className = cn(
+            "mx-2 flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm text-brand-muted transition hover:bg-white/5 hover:text-white",
+            isActive && "rounded-l-none border-l-[3px] border-violet-500 bg-violet-500/10 text-violet-400",
+          );
+
+          if (item.href === "#nova-chat") {
+            // The chat is only mounted on the student pages, so go there first from anywhere else.
+            const openChat = () => {
+              onNavigate?.();
+              if (pathname.startsWith("/student")) window.dispatchEvent(new Event(OPEN_CHAT_EVENT));
+              else router.push("/student?chat=open");
+            };
+            return (
+              <button key={item.label} type="button" onClick={openChat} className={cn(className, "w-[calc(100%-1rem)]")}>
+                <Icon className="h-5 w-5" />
+                <span className="font-medium">{item.label}</span>
+              </button>
+            );
+          }
 
           return (
             <Link
               key={item.label}
               href={item.href}
-              className={cn(
-                "mx-2 flex items-center gap-3 rounded-lg px-4 py-2.5 text-sm text-brand-muted transition hover:bg-white/5 hover:text-white",
-                isActive && "rounded-l-none border-l-[3px] border-violet-500 bg-violet-500/10 text-violet-400",
-              )}
+              onClick={onNavigate}
+              className={className}
             >
               <Icon className="h-5 w-5" />
               <span className="font-medium">{item.label}</span>

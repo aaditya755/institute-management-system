@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookOpen, BriefcaseBusiness, IndianRupee, Pencil } from "lucide-react";
+import { daysUntil } from "@/lib/dates";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatCurrency, formatDate, getInitials } from "@/lib/utils";
@@ -39,6 +41,9 @@ export default async function FacultyDetailsPage({ params }: FacultyDetailsPageP
           name: true,
           date: true,
         },
+        orderBy: {
+          date: "desc",
+        },
       },
     },
   });
@@ -64,13 +69,13 @@ export default async function FacultyDetailsPage({ params }: FacultyDetailsPageP
             </div>
           </div>
 
-          <button
-            type="button"
+          <Link
+            href={`/admin/faculty/${faculty.id}/edit`}
             className="inline-flex items-center gap-2 rounded-xl border border-brand-border px-4 py-2.5 text-sm text-brand-muted transition hover:border-violet-500 hover:text-white"
           >
             <Pencil className="h-4 w-4" />
             Edit Faculty
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -139,20 +144,6 @@ export default async function FacultyDetailsPage({ params }: FacultyDetailsPageP
           </div>
 
           <div className="premium-card rounded-3xl p-6">
-            <h2 className="font-outfit text-xl font-semibold text-white">Salary History</h2>
-            <p className="mt-1 text-sm text-brand-muted">Static summary card for now, ready for payroll history later.</p>
-            <div className="mt-5 rounded-3xl border border-amber-500/15 bg-amber-500/5 p-5">
-              <p className="text-sm text-amber-200">
-                Compensation has remained stable this academic cycle at{" "}
-                <span className="font-semibold text-white">{formatCurrency(faculty.salary)}</span> per month.
-              </p>
-              <p className="mt-2 text-sm text-brand-muted">
-                Last reviewed on {formatDate(faculty.joinedAt)}. Payroll trend history can be added in a later iteration.
-              </p>
-            </div>
-          </div>
-
-          <div className="premium-card rounded-3xl p-6">
             <h2 className="font-outfit text-xl font-semibold text-white">Exam Activity</h2>
             <p className="mt-1 text-sm text-brand-muted">Recent examinations scheduled under this faculty member.</p>
             <div className="mt-5 space-y-3">
@@ -164,7 +155,7 @@ export default async function FacultyDetailsPage({ params }: FacultyDetailsPageP
                       <p className="text-sm text-brand-muted">{formatDate(exam.date)}</p>
                     </div>
                     <span className="rounded-full border border-brand-border px-2.5 py-1 text-xs text-brand-muted">
-                      Scheduled
+                      {daysUntil(exam.date) < 0 ? "Completed" : "Scheduled"}
                     </span>
                   </div>
                 </div>

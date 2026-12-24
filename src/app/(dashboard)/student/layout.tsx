@@ -23,12 +23,6 @@ export default async function StudentDashboardLayout({
           name: true,
         },
       },
-      batch: {
-        select: {
-          name: true,
-          subject: true,
-        },
-      },
     },
   });
 
@@ -39,8 +33,6 @@ export default async function StudentDashboardLayout({
         <ChatWidget
           userId={session.user.id}
           studentName={student.user.name}
-          batchName={student.batch.name}
-          subjects={[student.batch.subject]}
         />
       ) : null}
     </>

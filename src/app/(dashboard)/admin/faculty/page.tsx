@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, Pencil, Plus } from "lucide-react";
+import ConfirmDelete from "@/components/common/ConfirmDelete";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatCurrency, formatDate, getInitials } from "@/lib/utils";
@@ -97,19 +98,17 @@ export default async function AdminFacultyPage() {
                         <Eye className="h-4 w-4" />
                       </Link>
                       <Link
-                        href={`/admin/faculty/${faculty.id}`}
+                        href={`/admin/faculty/${faculty.id}/edit`}
                         aria-label={`Edit ${faculty.user.name}`}
                         className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-violet-500 hover:text-white"
                       >
                         <Pencil className="h-4 w-4" />
                       </Link>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${faculty.user.name}`}
-                        className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-red-500 hover:text-red-300"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <ConfirmDelete
+                        url={`/api/faculty/${faculty.id}`}
+                        name={faculty.user.name}
+                        description="Their login stops working. Past exams and results stay with the batch."
+                      />
                     </div>
                   </td>
                 </tr>

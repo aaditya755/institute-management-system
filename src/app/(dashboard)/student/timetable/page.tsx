@@ -1,9 +1,9 @@
+import { todayWeekDay } from "@/lib/dates";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatTime } from "@/lib/utils";
 
 const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const dayMap = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export default async function StudentTimetablePage() {
   const session = await requireRole("STUDENT");
@@ -38,7 +38,7 @@ export default async function StudentTimetablePage() {
     return null;
   }
 
-  const today = dayMap[new Date().getDay()];
+  const today = todayWeekDay();
   const timeSlots = Array.from(
     new Set(student.batch.timetables.map((item) => `${item.startTime}-${item.endTime}`)),
   );

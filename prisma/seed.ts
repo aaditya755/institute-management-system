@@ -1,10 +1,11 @@
 import bcrypt from "bcryptjs";
-import { subDays, set } from "date-fns";
+import { addDays, today } from "../src/lib/dates";
 import { PrismaClient, AttendanceStatus, FeeStatus, Role } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
 const saltRounds = 10;
+const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const facultySeed = [
   {
@@ -122,6 +123,7 @@ const feeStatusPattern: FeeStatus[] = [
 const examTemplates = [
   { name: "Unit Test 1", totalMarks: 100, dayOffset: 21 },
   { name: "Performance Review", totalMarks: 80, dayOffset: 7 },
+  { name: "Unit Test 2", totalMarks: 100, dayOffset: -10 },
 ];
 
 function gradeFromMarks(marks: number, total: number) {
@@ -139,6 +141,7 @@ async function main() {
   await prisma.result.deleteMany();
   await prisma.exam.deleteMany();
   await prisma.timetable.deleteMany();
+  await prisma.payment.deleteMany();
   await prisma.fee.deleteMany();
   await prisma.attendance.deleteMany();
   await prisma.student.deleteMany();
@@ -216,7 +219,7 @@ async function main() {
 
   const createdStudents = [];
   for (const [index, student] of studentSeed.entries()) {
-    const enrolledAt = subDays(new Date(), 45 - index * 3);
+    const enrolledAt = addDays(today(), index * 3 - 45);
     const user = await prisma.user.create({
       data: {
         name: student.name,
@@ -263,10 +266,12 @@ async function main() {
           batchId: batch.id,
           facultyId: batch.facultyId,
           subject: batch.subject,
-          date: subDays(new Date(), template.dayOffset + batchIndex * 2),
+          date: addDays(today(), -(template.dayOffset + batchIndex * 2)),
           totalMarks: template.totalMarks,
         },
       });
+
+      if (template.dayOffset < 0) continue; // Upcoming exam, no results yet.
 
       for (const [studentIndex, student] of studentsForBatch.entries()) {
         const marksBase = template.totalMarks - (studentIndex * 7 + batchIndex * 4);
@@ -288,12 +293,8 @@ async function main() {
     const batch = batches.find((item) => item.id === student.batchId)!;
 
     for (let dayIndex = 0; dayIndex < 30; dayIndex += 1) {
-      const date = set(subDays(new Date(), 29 - dayIndex), {
-        hours: 0,
-        minutes: 0,
-        seconds: 0,
-        milliseconds: 0,
-      });
+      const date = addDays(today(), dayIndex - 29);
+      if (!batch.days.includes(weekDays[date.getUTCDay()])) continue;
       const status = attendancePattern[(studentIndex * 3 + dayIndex) % attendancePattern.length];
       await prisma.attendance.create({
         data: {
@@ -307,14 +308,15 @@ async function main() {
 
     for (let installmentIndex = 0; installmentIndex < 3; installmentIndex += 1) {
       const amount = 3000 + ((studentIndex + installmentIndex) % 4) * 1000 + installmentIndex * 250;
-      const dueDate = subDays(new Date(), 35 - installmentIndex * 18 - studentIndex * 2);
+      const dueDate = addDays(today(), installmentIndex * 18 + studentIndex * 2 - 35);
       const status = feeStatusPattern[(studentIndex + installmentIndex) % feeStatusPattern.length];
-      const paidDate =
+      const plannedPaidDate =
         status === FeeStatus.PAID
-          ? subDays(dueDate, -2)
+          ? addDays(dueDate, -2)
           : status === FeeStatus.PARTIAL
-            ? subDays(dueDate, -5)
+            ? addDays(dueDate, -5)
             : null;
+      const paidDate = plannedPaidDate && plannedPaidDate > today() ? today() : plannedPaidDate;
 
       await prisma.fee.create({
         data: {
@@ -325,6 +327,9 @@ async function main() {
           status,
           installmentNo: installmentIndex + 1,
           description: `Term ${installmentIndex + 1} tuition installment`,
+          payments: paidDate
+            ? { create: { amount: status === FeeStatus.PAID ? amount : amount / 2, paidAt: paidDate } }
+            : undefined,
         },
       });
     }

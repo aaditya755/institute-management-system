@@ -1,116 +1,66 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { NextResponse } from "next/server";
+import { requireBatchAccess, requireExamAccess } from "@/lib/access";
+import { ApiError, parseBody, requireUser, route } from "@/lib/api";
+import { fromDateKey } from "@/lib/dates";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "@/lib/auth-helpers";
+import { calculateGrade } from "@/lib/utils";
+import { examSchema } from "@/lib/validation";
 
-const updateExamSchema = z.object({
-  name: z.string().min(2),
-  batchId: z.string().min(1),
-  facultyId: z.string().min(1),
-  subject: z.string().min(1),
-  date: z.string().min(1),
-  totalMarks: z.number().positive(),
-});
+type Context = { params: { id: string } };
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = route<Context>(async (_request, { params }) => {
+  const user = await requireUser("ADMIN", "FACULTY");
+  await requireExamAccess(user, params.id);
 
-  const exam = await prisma.exam.findUnique({
+  const exam = await prisma.exam.findUniqueOrThrow({
     where: { id: params.id },
     include: {
-      batch: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
-      faculty: {
-        include: {
-          user: {
-            select: {
-              name: true,
-            },
-          },
-        },
-      },
+      batch: { select: { id: true, name: true } },
+      faculty: { select: { id: true, user: { select: { name: true } } } },
       results: {
-        include: {
-          student: {
-            include: {
-              user: {
-                select: {
-                  name: true,
-                },
-              },
-            },
-          },
-        },
+        include: { student: { select: { id: true, rollNo: true, user: { select: { name: true } } } } },
       },
     },
   });
+  return NextResponse.json({ exam: { ...exam, resultsCount: exam.results.length } });
+});
 
-  if (!exam) {
-    return NextResponse.json({ error: "Exam not found" }, { status: 404 });
-  }
+export const PUT = route<Context>(async (request, { params }) => {
+  const user = await requireUser("ADMIN", "FACULTY");
+  const previous = await requireExamAccess(user, params.id);
+  const data = await parseBody(request, examSchema);
+  const batch = await requireBatchAccess(user, data.batchId);
+  const batchChanged = previous.batchId !== data.batchId;
 
-  return NextResponse.json({
-    exam: {
-      ...exam,
-      resultsCount: exam.results.length,
-    },
+  const exam = await prisma.$transaction(async (tx) => {
+    const results = await tx.result.findMany({ where: { examId: params.id } });
+    if (results.length > 0 && batchChanged) {
+      throw new ApiError(409, "The batch cannot change after results have been entered");
+    }
+    if (results.some((result) => result.marksObtained > data.totalMarks)) {
+      throw new ApiError(409, "Some entered marks are higher than the new total");
+    }
+    for (const result of results) {
+      await tx.result.update({
+        where: { id: result.id },
+        data: { grade: calculateGrade(result.marksObtained, data.totalMarks) },
+      });
+    }
+    return tx.exam.update({
+      where: { id: params.id },
+      data: {
+        ...data,
+        date: fromDateKey(data.date),
+        ...(batchChanged ? { facultyId: batch.facultyId } : {}),
+      },
+    });
   });
-}
-
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!["ADMIN", "FACULTY"].includes(session.user.role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const body = await request.json().catch(() => null);
-  const parsed = updateExamSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
-
-  const exam = await prisma.exam.update({
-    where: { id: params.id },
-    data: {
-      ...parsed.data,
-      date: new Date(parsed.data.date),
-    },
-  });
-
   return NextResponse.json({ exam });
-}
+});
 
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!["ADMIN", "FACULTY"].includes(session.user.role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  await prisma.exam.delete({
-    where: { id: params.id },
-  });
-
+export const DELETE = route<Context>(async (_request, { params }) => {
+  const user = await requireUser("ADMIN", "FACULTY");
+  await requireExamAccess(user, params.id);
+  await prisma.exam.delete({ where: { id: params.id } });
   return NextResponse.json({ success: true });
-}
+});

@@ -1,144 +1,72 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { NextResponse } from "next/server";
+import { requireBatchAccess, requireExamAccess } from "@/lib/access";
+import { ApiError, parseBody, requireUser, route } from "@/lib/api";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "@/lib/auth-helpers";
 import { calculateGrade } from "@/lib/utils";
+import { resultsSchema } from "@/lib/validation";
 
-const bulkResultsSchema = z.object({
-  examId: z.string().min(1),
-  results: z.array(
-    z.object({
-      studentId: z.string().min(1),
-      marksObtained: z.number().min(0),
-      remarks: z.string().optional(),
-    }),
-  ),
-});
+const examSummary = { select: { name: true, subject: true, totalMarks: true, date: true } };
 
-export async function GET(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export const GET = route(async (request) => {
+  const user = await requireUser();
   const { searchParams } = new URL(request.url);
   const examId = searchParams.get("examId");
-  const studentId = searchParams.get("studentId");
 
-  if (examId) {
+  if (user.role !== "STUDENT" && examId) {
+    await requireExamAccess(user, examId);
     const results = await prisma.result.findMany({
       where: { examId },
       include: {
-        student: {
-          include: {
-            user: {
-              select: {
-                name: true,
-              },
-            },
-          },
-        },
-        exam: {
-          select: {
-            name: true,
-            subject: true,
-            totalMarks: true,
-            date: true,
-          },
-        },
+        student: { select: { id: true, rollNo: true, user: { select: { name: true } } } },
+        exam: examSummary,
       },
-      orderBy: {
-        student: {
-          rollNo: "asc",
-        },
-      },
+      orderBy: { student: { rollNo: "asc" } },
     });
-
     return NextResponse.json({ results });
   }
 
-  let resolvedStudentId = studentId;
-  if (session.user.role === "STUDENT") {
-    const me = await prisma.student.findUnique({
-      where: { userId: session.user.id },
-      select: { id: true },
-    });
-    resolvedStudentId = me?.id ?? "";
-  }
-
-  if (resolvedStudentId) {
-    const results = await prisma.result.findMany({
-      where: { studentId: resolvedStudentId },
-      include: {
-        exam: {
-          select: {
-            name: true,
-            subject: true,
-            date: true,
-            totalMarks: true,
-          },
-        },
-      },
-      orderBy: {
-        exam: {
-          date: "desc",
-        },
-      },
-    });
-
-    return NextResponse.json({ results });
-  }
-
-  return NextResponse.json({ error: "examId or studentId is required" }, { status: 400 });
-}
-
-export async function POST(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!["ADMIN", "FACULTY"].includes(session.user.role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const body = await request.json().catch(() => null);
-  const parsed = bulkResultsSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
-
-  const exam = await prisma.exam.findUnique({
-    where: { id: parsed.data.examId },
-    select: { totalMarks: true },
+  const student = await prisma.student.findFirst({
+    where: user.role === "STUDENT" ? { userId: user.id } : { id: searchParams.get("studentId") ?? "" },
+    select: { id: true, batchId: true },
   });
-  if (!exam) {
-    return NextResponse.json({ error: "Exam not found" }, { status: 404 });
+  if (!student) throw new ApiError(404, "Student not found");
+  if (user.role !== "STUDENT") await requireBatchAccess(user, student.batchId);
+
+  const results = await prisma.result.findMany({
+    where: { studentId: student.id, examId: examId ?? undefined },
+    include: { exam: examSummary },
+    orderBy: { exam: { date: "desc" } },
+  });
+  return NextResponse.json({ results });
+});
+
+export const POST = route(async (request) => {
+  const user = await requireUser("ADMIN", "FACULTY");
+  const { examId, results } = await parseBody(request, resultsSchema);
+  const exam = await requireExamAccess(user, examId);
+
+  if (results.some((result) => result.marksObtained > exam.totalMarks)) {
+    throw new ApiError(400, `Marks cannot be higher than ${exam.totalMarks}`);
+  }
+  const studentIds = Array.from(new Set(results.map((result) => result.studentId)));
+  const enrolled = await prisma.student.count({ where: { batchId: exam.batchId, id: { in: studentIds } } });
+  if (enrolled !== results.length) {
+    throw new ApiError(400, "Some students are not in this batch. Reload the page and try again.");
   }
 
-  const results = await prisma.$transaction(
-    parsed.data.results.map((result) =>
-      prisma.result.upsert({
-        where: {
-          examId_studentId: {
-            examId: parsed.data.examId,
-            studentId: result.studentId,
-          },
-        },
-        update: {
-          marksObtained: result.marksObtained,
-          grade: calculateGrade(result.marksObtained, exam.totalMarks),
-          remarks: result.remarks,
-        },
-        create: {
-          examId: parsed.data.examId,
-          studentId: result.studentId,
-          marksObtained: result.marksObtained,
-          grade: calculateGrade(result.marksObtained, exam.totalMarks),
-          remarks: result.remarks,
-        },
-      }),
-    ),
+  await prisma.$transaction(
+    results.map(({ studentId, marksObtained, remarks }) => {
+      const values = {
+        marksObtained,
+        grade: calculateGrade(marksObtained, exam.totalMarks),
+        remarks: remarks || null,
+      };
+      return prisma.result.upsert({
+        where: { examId_studentId: { examId, studentId } },
+        update: values,
+        create: { examId, studentId, ...values },
+      });
+    }),
   );
-
-  return NextResponse.json({ results, count: results.length });
-}
+  return NextResponse.json({ count: results.length });
+});

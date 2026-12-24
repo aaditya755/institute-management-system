@@ -1,10 +1,8 @@
 import { BookOpen, FileText, Users } from "lucide-react";
-import { format } from "date-fns";
+import { relativeMonth, todayWeekDay } from "@/lib/dates";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
-import { formatDate, formatTime, getGreeting } from "@/lib/utils";
-
-const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+import { formatDate, formatTime, getDayLabel, getGreeting } from "@/lib/utils";
 
 export default async function FacultyDashboardPage() {
   const session = await requireRole("FACULTY");
@@ -28,7 +26,9 @@ export default async function FacultyDashboardPage() {
           },
         },
       },
-      timetables: true,
+      timetables: {
+        include: { batch: { select: { name: true, _count: { select: { students: true } } } } },
+      },
       exams: true,
     },
   });
@@ -37,10 +37,12 @@ export default async function FacultyDashboardPage() {
     return null;
   }
 
-  const todayLabel = days[new Date().getDay()];
-  const todaysClasses = faculty.timetables.filter((item) => item.day === todayLabel);
-  const currentMonth = new Date().getMonth();
-  const examsThisMonth = faculty.exams.filter((exam) => new Date(exam.date).getMonth() === currentMonth).length;
+  const todayLabel = todayWeekDay();
+  const todaysClasses = faculty.timetables
+    .filter((item) => item.day === todayLabel)
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const month = relativeMonth();
+  const examsThisMonth = faculty.exams.filter((exam) => exam.date >= month.start && exam.date < month.end).length;
   const myStudents = faculty.batches.reduce((sum, batch) => sum + batch.students.length, 0);
 
   const recentAttendance = await prisma.attendance.groupBy({
@@ -75,21 +77,20 @@ export default async function FacultyDashboardPage() {
       <div className="premium-card rounded-3xl p-6">
         <div className="mb-5">
           <h2 className="font-outfit text-xl font-semibold text-white">Today&apos;s Classes</h2>
-          <p className="text-sm text-brand-muted">Scheduled sessions for {format(new Date(), "EEEE")}.</p>
+          <p className="text-sm text-brand-muted">Scheduled sessions for {getDayLabel(todayLabel)}.</p>
         </div>
 
         {todaysClasses.length > 0 ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {todaysClasses.map((slot) => {
-              const batch = faculty.batches.find((item) => item.id === slot.batchId);
               return (
                 <div key={slot.id} className="top-accent-border rounded-3xl border border-brand-border bg-white/[0.02] p-5">
                   <p className="font-outfit text-xl font-semibold text-white">{slot.subject}</p>
-                  <p className="mt-2 text-sm text-brand-muted">{batch?.name ?? "Batch"}</p>
+                  <p className="mt-2 text-sm text-brand-muted">{slot.batch.name}</p>
                   <p className="mt-3 text-sm text-white">
                     {formatTime(slot.startTime)} - {formatTime(slot.endTime)}
                   </p>
-                  <p className="mt-2 text-sm text-brand-muted">{batch?.students.length ?? 0} students</p>
+                  <p className="mt-2 text-sm text-brand-muted">{slot.batch._count.students} students</p>
                 </div>
               );
             })}

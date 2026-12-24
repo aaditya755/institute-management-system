@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { apiRequest, errorMessage } from "@/lib/client-api";
 import { calculateGrade, formatDate } from "@/lib/utils";
 
 type ExamCard = {
@@ -30,7 +31,8 @@ type ExamCard = {
 
 type DraftRow = {
   studentId: string;
-  marksObtained: number;
+  /** Empty until marks are entered. */
+  marksObtained: number | "";
   remarks: string;
 };
 
@@ -39,33 +41,31 @@ export default function FacultyExamsPage() {
   const [expandedExamId, setExpandedExamId] = useState("");
   const [drafts, setDrafts] = useState<Record<string, Record<string, DraftRow>>>({});
 
-  useEffect(() => {
-    const loadExams = async () => {
-      try {
-        const response = await fetch("/api/exams");
-        const data = (await response.json()) as { exams?: ExamCard[] };
-        setExams(data.exams ?? []);
-      } catch {
-        toast.error("✗ Unable to load exams");
-      }
-    };
-
-    void loadExams();
+  const loadExams = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ exams?: ExamCard[] }>("/api/exams");
+      setExams(data.exams ?? []);
+    } catch {
+      toast.error("✗ Unable to load exams");
+    }
   }, []);
+
+  useEffect(() => {
+    void loadExams();
+  }, [loadExams]);
 
   useEffect(() => {
     if (!expandedExamId) return;
 
     const loadResults = async () => {
       try {
-        const response = await fetch(`/api/results?examId=${expandedExamId}`);
-        const data = (await response.json()) as {
+        const data = await apiRequest<{
           results?: Array<{
             studentId: string;
             marksObtained: number;
             remarks: string | null;
           }>;
-        };
+        }>(`/api/results?examId=${expandedExamId}`);
 
         const exam = exams.find((item) => item.id === expandedExamId);
         if (!exam) return;
@@ -74,7 +74,7 @@ export default function FacultyExamsPage() {
           const existing = data.results?.find((item) => item.studentId === student.id);
           accumulator[student.id] = {
             studentId: student.id,
-            marksObtained: existing?.marksObtained ?? 0,
+            marksObtained: existing?.marksObtained ?? "",
             remarks: existing?.remarks ?? "",
           };
           return accumulator;
@@ -98,29 +98,15 @@ export default function FacultyExamsPage() {
   );
 
   const saveExamResults = async (examId: string) => {
-    const rows = Object.values(drafts[examId] ?? {});
+    const results = Object.values(drafts[examId] ?? {}).filter((draft) => draft.marksObtained !== "");
 
     try {
-      const response = await fetch("/api/results", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          examId,
-          results: rows,
-        }),
-      });
-
-      if (!response.ok) {
-        const data = (await response.json()) as { error?: string };
-        throw new Error(data.error ?? "Unable to save marks");
-      }
+      await apiRequest("/api/results", { method: "POST", body: { examId, results } });
+      await loadExams();
 
       toast.success("✓ Marks saved");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Something went wrong";
-      toast.error(`✗ ${message}`);
+      toast.error(`✗ ${errorMessage(error)}`);
     }
   };
 
@@ -185,10 +171,10 @@ export default function FacultyExamsPage() {
                       {expandedExam.batch.students.map((student) => {
                         const draft = drafts[expandedExam.id]?.[student.id] ?? {
                           studentId: student.id,
-                          marksObtained: 0,
+                          marksObtained: "" as const,
                           remarks: "",
                         };
-                        const grade = calculateGrade(draft.marksObtained, expandedExam.totalMarks);
+                        const grade = draft.marksObtained === "" ? "-" : calculateGrade(draft.marksObtained, expandedExam.totalMarks);
 
                         return (
                           <tr key={student.id} className="border-b border-brand-border/60 hover:bg-[#16162A]">
@@ -207,7 +193,7 @@ export default function FacultyExamsPage() {
                                       ...(current[expandedExam.id] ?? {}),
                                       [student.id]: {
                                         ...draft,
-                                        marksObtained: Number(event.target.value),
+                                        marksObtained: event.target.value === "" ? "" : Number(event.target.value),
                                       },
                                     },
                                   }))

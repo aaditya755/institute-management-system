@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { BookOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { BookOpen, Pencil, Plus, Users } from "lucide-react";
+import ConfirmDelete from "@/components/common/ConfirmDelete";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { getInitials, formatTime } from "@/lib/utils";
@@ -56,20 +57,18 @@ export default async function AdminBatchesPage() {
                 </div>
               </div>
               <div className="flex gap-2">
-                <button
-                  type="button"
+                <Link
+                  href={`/admin/batches/${batch.id}/edit`}
                   aria-label={`Edit ${batch.name}`}
                   className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-violet-500 hover:text-white"
                 >
                   <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete ${batch.name}`}
-                  className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-red-500 hover:text-red-300"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                </Link>
+                <ConfirmDelete
+                  url={`/api/batches/${batch.id}`}
+                  name={batch.name}
+                  description="This also deletes the batch's timetable, attendance, exams and results. Students must be moved to another batch first."
+                />
               </div>
             </div>
 

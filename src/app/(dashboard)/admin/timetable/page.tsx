@@ -1,4 +1,7 @@
 import { Plus } from "lucide-react";
+import ConfirmDelete from "@/components/common/ConfirmDelete";
+import BatchSelect from "@/components/timetable/BatchSelect";
+import SlotDialog from "@/components/timetable/SlotDialog";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatTime } from "@/lib/utils";
@@ -11,6 +14,12 @@ type TimetablePageProps = {
 
 const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+type BatchDefaults = { subject: string; facultyId: string; startTime: string; endTime: string };
+
+function newSlot({ subject, facultyId, startTime, endTime }: BatchDefaults) {
+  return { subject, facultyId, startTime, endTime };
+}
+
 export default async function AdminTimetablePage({ searchParams }: TimetablePageProps) {
   await requireRole("ADMIN");
 
@@ -21,13 +30,22 @@ export default async function AdminTimetablePage({ searchParams }: TimetablePage
     select: {
       id: true,
       name: true,
+      subject: true,
+      facultyId: true,
+      startTime: true,
+      endTime: true,
     },
   });
+  const facultyMembers = await prisma.faculty.findMany({
+    select: { id: true, user: { select: { name: true } } },
+    orderBy: { user: { name: "asc" } },
+  });
+  const faculty = facultyMembers.map((member) => ({ id: member.id, name: member.user.name }));
 
-  const selectedBatchId = searchParams?.batchId ?? batches[0]?.id ?? "";
+  const selectedBatch = batches.find((batch) => batch.id === searchParams?.batchId) ?? batches[0];
 
   const timetable = await prisma.timetable.findMany({
-    where: selectedBatchId ? { batchId: selectedBatchId } : undefined,
+    where: { batchId: selectedBatch?.id ?? "" },
     include: {
       faculty: {
         include: {
@@ -56,26 +74,29 @@ export default async function AdminTimetablePage({ searchParams }: TimetablePage
           <h1 className="font-outfit text-3xl font-semibold text-white">Timetable</h1>
           <p className="mt-1 text-sm text-brand-muted">Weekly academic schedule across all instructional batches.</p>
         </div>
-        <form>
-          <select
-            name="batchId"
-            defaultValue={selectedBatchId}
-            className="h-11 rounded-xl border border-brand-border bg-brand-dark px-3 text-sm text-white outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/40"
-          >
-            {batches.map((batch) => (
-              <option key={batch.id} value={batch.id}>
-                {batch.name}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="sr-only">
-            Apply batch filter
-          </button>
-        </form>
+        {selectedBatch ? (
+          <div className="flex gap-3">
+            <BatchSelect batches={batches} selectedId={selectedBatch.id} />
+            <SlotDialog
+              batch={selectedBatch}
+              faculty={faculty}
+              slot={{ ...newSlot(selectedBatch), day: "Mon" }}
+              trigger={
+                <button
+                  type="button"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700 active:scale-95"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Slot
+                </button>
+              }
+            />
+          </div>
+        ) : null}
       </div>
 
-      <div className="premium-card rounded-3xl p-5">
-        <div className="grid min-w-[900px] grid-cols-7 gap-3 overflow-x-auto">
+      <div className="premium-card overflow-x-auto rounded-3xl p-5">
+        <div className="grid min-w-[900px] grid-cols-7 gap-3">
           <div className="rounded-2xl border border-brand-border bg-brand-dark p-4 text-sm font-medium text-brand-muted">
             Time
           </div>
@@ -112,22 +133,43 @@ export default async function AdminTimetablePage({ searchParams }: TimetablePage
                             {entry.batch.name} · {formatTime(entry.startTime)} - {formatTime(entry.endTime)}
                           </p>
                           <div className="mt-3 flex gap-2 text-xs">
-                            <button type="button" className="rounded-lg border border-brand-border px-2 py-1 text-brand-muted transition hover:border-violet-500 hover:text-white">
-                              Edit
-                            </button>
-                            <button type="button" className="rounded-lg border border-brand-border px-2 py-1 text-brand-muted transition hover:border-red-500 hover:text-red-300">
-                              Delete
-                            </button>
+                            <SlotDialog
+                              batch={selectedBatch}
+                              faculty={faculty}
+                              slot={entry}
+                              trigger={
+                                <button type="button" className="rounded-lg border border-brand-border px-2 py-1 text-brand-muted transition hover:border-violet-500 hover:text-white">
+                                  Edit
+                                </button>
+                              }
+                            />
+                            <ConfirmDelete
+                              url={`/api/timetable?id=${entry.id}`}
+                              name={`${entry.day} ${entry.subject} slot`}
+                              description="This removes the weekly class from the timetable."
+                              trigger={
+                                <button type="button" className="rounded-lg border border-brand-border px-2 py-1 text-brand-muted transition hover:border-red-500 hover:text-red-300">
+                                  Delete
+                                </button>
+                              }
+                            />
                           </div>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          className="flex h-full w-full items-center justify-center rounded-2xl border border-dashed border-brand-border text-brand-muted transition hover:border-violet-500 hover:text-white"
-                          aria-label={`Add slot for ${day} ${slot}`}
-                        >
-                          <Plus className="h-5 w-5" />
-                        </button>
+                        <SlotDialog
+                          batch={selectedBatch}
+                          faculty={faculty}
+                          slot={{ ...newSlot(selectedBatch), day, startTime, endTime }}
+                          trigger={
+                            <button
+                              type="button"
+                              className="flex h-full w-full items-center justify-center rounded-2xl border border-dashed border-brand-border text-brand-muted transition hover:border-violet-500 hover:text-white"
+                              aria-label={`Add slot for ${day} ${slot}`}
+                            >
+                              <Plus className="h-5 w-5" />
+                            </button>
+                          }
+                        />
                       )}
                     </div>
                   );

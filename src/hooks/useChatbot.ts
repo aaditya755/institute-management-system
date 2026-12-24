@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 
+/** Fired by the sidebar link to open the chat window. */
+export const OPEN_CHAT_EVENT = "open-nova-chat";
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -12,9 +15,6 @@ export type ChatMessage = {
 
 type UseChatbotOptions = {
   userId: string;
-  studentName: string;
-  batchName: string;
-  subjects: string[];
 };
 
 function createMessage(role: "user" | "assistant", content: string, isStreaming = false): ChatMessage {
@@ -27,12 +27,7 @@ function createMessage(role: "user" | "assistant", content: string, isStreaming 
   };
 }
 
-export function useChatbot({
-  userId,
-  studentName,
-  batchName,
-  subjects,
-}: UseChatbotOptions) {
+export function useChatbot({ userId }: UseChatbotOptions) {
   const maxContextMessages = 10;
   const storageKey = `nova-chat-${userId}`;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -87,9 +82,6 @@ export function useChatbot({
               role: message.role,
               content: message.content,
             })),
-          studentName,
-          batchName,
-          subjects,
         }),
       });
 

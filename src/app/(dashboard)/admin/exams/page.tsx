@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, Pencil, Plus } from "lucide-react";
+import ConfirmDelete from "@/components/common/ConfirmDelete";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatDate } from "@/lib/utils";
@@ -108,20 +109,18 @@ export default async function AdminExamsPage() {
                         >
                           <Eye className="h-4 w-4" />
                         </Link>
-                        <button
-                          type="button"
-                          className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-violet-500 hover:text-white"
+                        <Link
+                          href={`/admin/exams/${exam.id}/edit`}
                           aria-label={`Edit ${exam.name}`}
+                          className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-violet-500 hover:text-white"
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          className="rounded-xl border border-brand-border p-2 text-brand-muted transition hover:border-red-500 hover:text-red-300"
-                          aria-label={`Delete ${exam.name}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        </Link>
+                        <ConfirmDelete
+                          url={`/api/exams/${exam.id}`}
+                          name={exam.name}
+                          description="This also deletes every result entered for this exam."
+                        />
                       </div>
                     </td>
                   </tr>

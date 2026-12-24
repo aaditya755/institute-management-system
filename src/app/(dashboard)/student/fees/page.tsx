@@ -1,3 +1,5 @@
+import { daysUntil } from "@/lib/dates";
+import { feePaid, feeTotals } from "@/lib/fees";
 import prisma from "@/lib/prisma";
 import { requireRole } from "@/lib/auth-helpers";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -14,6 +16,9 @@ export default async function StudentFeesPage() {
         orderBy: {
           installmentNo: "asc",
         },
+        include: {
+          payments: true,
+        },
       },
     },
   });
@@ -22,9 +27,7 @@ export default async function StudentFeesPage() {
     return null;
   }
 
-  const total = student.fees.reduce((sum, fee) => sum + fee.amount, 0);
-  const paid = student.fees.filter((fee) => fee.status === "PAID").reduce((sum, fee) => sum + fee.amount, 0);
-  const pending = total - paid;
+  const { total, paid, pending } = feeTotals(student.fees);
 
   return (
     <section className="space-y-6">
@@ -51,10 +54,7 @@ export default async function StudentFeesPage() {
       <div className="premium-card rounded-3xl p-6">
         <div className="relative ml-3 border-l border-brand-border pl-8">
           {student.fees.map((fee, index) => {
-            const overdueDays =
-              fee.status === "PAID"
-                ? 0
-                : Math.max(0, Math.ceil((Date.now() - fee.dueDate.getTime()) / (1000 * 60 * 60 * 24)));
+            const overdueDays = fee.status === "PAID" ? 0 : Math.max(0, -daysUntil(fee.dueDate));
 
             return (
               <div key={fee.id} className={`${index !== student.fees.length - 1 ? "pb-8" : ""} relative`}>
@@ -81,7 +81,11 @@ export default async function StudentFeesPage() {
                       <p className="mt-3 font-medium text-white">{fee.description ?? "Tuition installment"}</p>
                       <p className="mt-1 text-sm text-brand-muted">Due {formatDate(fee.dueDate)}</p>
                       {fee.paidDate ? (
-                        <p className="mt-1 text-sm text-emerald-300">Paid on {formatDate(fee.paidDate)}</p>
+                        <p className="mt-1 text-sm text-emerald-300">
+                          {fee.status === "PARTIAL"
+                            ? `${formatCurrency(feePaid(fee))} paid, last payment on ${formatDate(fee.paidDate)}`
+                            : `Paid on ${formatDate(fee.paidDate)}`}
+                        </p>
                       ) : null}
                       {overdueDays > 0 ? (
                         <p className="mt-2 text-sm text-red-400">{overdueDays} days overdue</p>

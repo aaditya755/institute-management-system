@@ -1,67 +1,43 @@
-import { NextRequest, NextResponse } from "next/server";
-import { endOfMonth, startOfMonth } from "date-fns";
+import { NextResponse } from "next/server";
+import { requireBatchAccess } from "@/lib/access";
+import { parseMonth, requireUser, route } from "@/lib/api";
+import { monthRange } from "@/lib/dates";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "@/lib/auth-helpers";
 
-export async function GET(request: NextRequest) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!["ADMIN", "FACULTY"].includes(session.user.role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
+export const GET = route(async (request) => {
+  const user = await requireUser("ADMIN", "FACULTY");
   const { searchParams } = new URL(request.url);
-  const batchId = searchParams.get("batchId");
-  const month = Number(searchParams.get("month"));
-  const year = Number(searchParams.get("year"));
+  const batchId = searchParams.get("batchId") ?? "";
+  const { month, year } = parseMonth(searchParams);
+  await requireBatchAccess(user, batchId);
 
-  if (!batchId || Number.isNaN(month) || Number.isNaN(year)) {
-    return NextResponse.json({ error: "batchId, month, and year are required" }, { status: 400 });
-  }
-
-  const date = new Date(year, month - 1, 1);
-
+  const { start, end } = monthRange(year, month);
   const students = await prisma.student.findMany({
-    where: {
-      batchId,
+    where: { batchId },
+    select: {
+      id: true,
+      rollNo: true,
+      user: { select: { name: true } },
+      attendance: { where: { batchId, date: { gte: start, lt: end } }, select: { status: true } },
     },
-    include: {
-      user: {
-        select: {
-          name: true,
-        },
-      },
-      attendance: {
-        where: {
-          date: {
-            gte: startOfMonth(date),
-            lte: endOfMonth(date),
-          },
-        },
-      },
-    },
+    orderBy: { rollNo: "asc" },
   });
 
   const report = students.map((student) => {
-    const present = student.attendance.filter((item) => item.status === "PRESENT").length;
-    const absent = student.attendance.filter((item) => item.status === "ABSENT").length;
-    const late = student.attendance.filter((item) => item.status === "LATE").length;
+    const count = (status: string) => student.attendance.filter((item) => item.status === status).length;
+    const present = count("PRESENT");
     const total = student.attendance.length;
-    const percentage = total === 0 ? 0 : (present / total) * 100;
-
     return {
       studentId: student.id,
       name: student.user.name,
       rollNo: student.rollNo,
       present,
-      absent,
-      late,
+      absent: count("ABSENT"),
+      late: count("LATE"),
       total,
-      percentage,
+      percentage: total === 0 ? 0 : (present / total) * 100,
     };
   });
 
   return NextResponse.json({ report });
-}
+});

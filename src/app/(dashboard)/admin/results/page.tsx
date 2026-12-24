@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { calculateGrade } from "@/lib/utils";
+import { apiRequest, errorMessage } from "@/lib/client-api";
+import { calculateGrade, formatDate } from "@/lib/utils";
 
 type ExamOption = {
   id: string;
@@ -32,13 +33,14 @@ type ExistingResult = {
 
 type ResultDraft = {
   studentId: string;
-  marksObtained: number;
+  /** Empty until marks are entered. */
+  marksObtained: number | "";
   remarks: string;
 };
 
-export default function AdminResultsPage() {
+export default function AdminResultsPage({ searchParams }: { searchParams?: { examId?: string } }) {
   const [exams, setExams] = useState<ExamOption[]>([]);
-  const [selectedExamId, setSelectedExamId] = useState("");
+  const [selectedExamId, setSelectedExamId] = useState(searchParams?.examId ?? "");
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [drafts, setDrafts] = useState<Record<string, ResultDraft>>({});
   const [loading, setLoading] = useState(false);
@@ -51,8 +53,7 @@ export default function AdminResultsPage() {
   useEffect(() => {
     const loadExams = async () => {
       try {
-        const response = await fetch("/api/exams");
-        const data = (await response.json()) as { exams?: ExamOption[] };
+        const data = await apiRequest<{ exams?: ExamOption[] }>("/api/exams");
         setExams(data.exams ?? []);
       } catch {
         toast.error("✗ Unable to load exams");
@@ -72,17 +73,10 @@ export default function AdminResultsPage() {
     const loadContext = async () => {
       setLoading(true);
       try {
-        const [batchResponse, resultResponse] = await Promise.all([
-          fetch(`/api/batches/${selectedExam.batch.id}`),
-          fetch(`/api/results?examId=${selectedExam.id}`),
+        const [batchData, resultData] = await Promise.all([
+          apiRequest<{ batch?: { students: StudentRow[] } }>(`/api/batches/${selectedExam.batch.id}`),
+          apiRequest<{ results?: ExistingResult[] }>(`/api/results?examId=${selectedExam.id}`),
         ]);
-
-        const batchData = (await batchResponse.json()) as {
-          batch?: { students: StudentRow[] };
-        };
-        const resultData = (await resultResponse.json()) as {
-          results?: ExistingResult[];
-        };
 
         const nextStudents = batchData.batch?.students ?? [];
         const existing = resultData.results ?? [];
@@ -91,7 +85,7 @@ export default function AdminResultsPage() {
           const matched = existing.find((result) => result.studentId === student.id);
           accumulator[student.id] = {
             studentId: student.id,
-            marksObtained: matched?.marksObtained ?? 0,
+            marksObtained: matched?.marksObtained ?? "",
             remarks: matched?.remarks ?? "",
           };
           return accumulator;
@@ -113,26 +107,17 @@ export default function AdminResultsPage() {
     if (!selectedExam) return;
 
     try {
-      const response = await fetch("/api/results", {
+      await apiRequest("/api/results", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+        body: {
           examId: selectedExam.id,
-          results: Object.values(drafts),
-        }),
+          results: Object.values(drafts).filter((draft) => draft.marksObtained !== ""),
+        },
       });
-
-      if (!response.ok) {
-        const data = (await response.json()) as { error?: string };
-        throw new Error(data.error ?? "Unable to save results");
-      }
 
       toast.success("✓ Results saved");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Something went wrong";
-      toast.error(`✗ ${message}`);
+      toast.error(`✗ ${errorMessage(error)}`);
     }
   };
 
@@ -165,7 +150,7 @@ export default function AdminResultsPage() {
 
         {selectedExam ? (
           <div className="mt-4 rounded-2xl border border-brand-border bg-white/[0.02] p-4 text-sm text-brand-muted">
-            {selectedExam.batch.name} · {selectedExam.totalMarks} marks · {new Date(selectedExam.date).toLocaleDateString()}
+            {selectedExam.batch.name} · {selectedExam.totalMarks} marks · {formatDate(selectedExam.date)}
           </div>
         ) : null}
       </div>
@@ -196,10 +181,10 @@ export default function AdminResultsPage() {
                     {students.map((student, index) => {
                       const draft = drafts[student.id] ?? {
                         studentId: student.id,
-                        marksObtained: 0,
+                        marksObtained: "" as const,
                         remarks: "",
                       };
-                      const grade = calculateGrade(draft.marksObtained, selectedExam.totalMarks);
+                      const grade = draft.marksObtained === "" ? "-" : calculateGrade(draft.marksObtained, selectedExam.totalMarks);
 
                       return (
                         <tr key={student.id} className="border-b border-brand-border/60 hover:bg-[#16162A]">
@@ -217,7 +202,7 @@ export default function AdminResultsPage() {
                                   ...current,
                                   [student.id]: {
                                     ...draft,
-                                    marksObtained: Number(event.target.value),
+                                    marksObtained: event.target.value === "" ? "" : Number(event.target.value),
                                   },
                                 }))
                               }

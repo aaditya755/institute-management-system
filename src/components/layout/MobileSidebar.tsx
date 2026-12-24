@@ -27,7 +27,7 @@ export default function MobileSidebar({ role, user }: MobileSidebarProps) {
             onClick={() => setOpen(false)}
           />
           <div className="relative h-full w-[260px] max-w-[85vw]">
-            <Sidebar role={role} user={user} />
+            <Sidebar role={role} user={user} onNavigate={() => setOpen(false)} />
           </div>
         </div>
       ) : null}

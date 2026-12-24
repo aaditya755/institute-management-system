@@ -56,10 +56,14 @@ export default function LoginPage() {
       email: values.email,
       password: values.password,
       redirect: false,
-    });
+    }).catch(() => null);
 
     if (!result || result.error) {
-      setError("Invalid email or password. Please try again.");
+      setError(
+        result?.error === "CredentialsSignin"
+          ? "Invalid email or password. Please try again."
+          : "Sign in is not working right now. Please try again in a moment.",
+      );
       setIsSubmitting(false);
       return;
     }
@@ -71,7 +75,10 @@ export default function LoginPage() {
 
     const role = session.user?.role;
     if (role) {
-      router.push(`/${role.toLowerCase()}`);
+      const home = `/${role.toLowerCase()}`;
+      const requested = new URLSearchParams(window.location.search).get("callbackUrl") ?? "";
+      const canOpen = requested === "/account" || requested.startsWith(`${home}/`);
+      router.push(canOpen ? requested : home);
       router.refresh();
       return;
     }

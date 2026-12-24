@@ -1,103 +1,103 @@
-import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { NextResponse } from "next/server";
+import { requireBatchAccess } from "@/lib/access";
+import { ApiError, parseBody, requireUser, route } from "@/lib/api";
+import { today } from "@/lib/dates";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "@/lib/auth-helpers";
+import { assertSlotIsFree } from "@/lib/schedule";
+import { batchSchema } from "@/lib/validation";
 
-const updateBatchSchema = z.object({
-  name: z.string().min(2),
-  subject: z.string().min(1),
-  facultyId: z.string().min(1),
-  startTime: z.string().min(1),
-  endTime: z.string().min(1),
-  days: z.array(z.string()).min(1),
-});
+type Context = { params: { id: string } };
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export const GET = route<Context>(async (_request, { params }) => {
+  const user = await requireUser("ADMIN", "FACULTY");
+  await requireBatchAccess(user, params.id);
 
   const batch = await prisma.batch.findUnique({
     where: { id: params.id },
     include: {
-      faculty: {
-        include: {
-          user: {
-            select: {
-              name: true,
-              email: true,
-            },
-          },
-        },
-      },
+      faculty: { select: { id: true, user: { select: { name: true, email: true } } } },
       students: {
-        include: {
-          user: {
-            select: {
-              name: true,
-              email: true,
-            },
-          },
-        },
+        select: { id: true, rollNo: true, user: { select: { name: true, email: true } } },
+        orderBy: { rollNo: "asc" },
       },
-      timetables: {
-        orderBy: [{ day: "asc" }, { startTime: "asc" }],
-      },
+      timetables: { orderBy: [{ day: "asc" }, { startTime: "asc" }] },
     },
   });
 
-  if (!batch) {
-    return NextResponse.json({ error: "Batch not found" }, { status: 404 });
-  }
-
   return NextResponse.json({ batch });
-}
+});
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+export const PUT = route<Context>(async (request, { params }) => {
+  await requireUser("ADMIN");
+  const data = await parseBody(request, batchSchema);
 
-  const body = await request.json().catch(() => null);
-  const parsed = updateBatchSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
+  const batch = await prisma.$transaction(async (tx) => {
+    const previous = await tx.batch.findUnique({ where: { id: params.id } });
+    if (!previous) throw new ApiError(404, "Batch not found");
+    const updated = await tx.batch.update({ where: { id: params.id }, data });
 
-  const batch = await prisma.batch.update({
-    where: { id: params.id },
-    data: parsed.data,
+    const scheduleChanged =
+      previous.startTime !== data.startTime ||
+      previous.endTime !== data.endTime ||
+      previous.subject !== data.subject ||
+      previous.facultyId !== data.facultyId ||
+      [...previous.days].sort().join() !== [...data.days].sort().join();
+
+    if (scheduleChanged) {
+      // Rebuild the slots that came from the batch schedule. Extra slots added by hand stay.
+      await tx.timetable.deleteMany({
+        where: {
+          batchId: params.id,
+          day: { in: previous.days },
+          startTime: previous.startTime,
+          endTime: previous.endTime,
+        },
+      });
+
+      if (previous.facultyId !== data.facultyId) {
+        const extraSlots = await tx.timetable.findMany({
+          where: { batchId: params.id, facultyId: previous.facultyId },
+        });
+        for (const slot of extraSlots) {
+          await assertSlotIsFree(tx, { ...slot, facultyId: data.facultyId }, slot.id);
+          await tx.timetable.update({ where: { id: slot.id }, data: { facultyId: data.facultyId } });
+        }
+        await tx.exam.updateMany({
+          where: { batchId: params.id, facultyId: previous.facultyId, date: { gte: today() } },
+          data: { facultyId: data.facultyId },
+        });
+      }
+
+      for (const day of data.days) {
+        const slot = {
+          batchId: params.id,
+          facultyId: data.facultyId,
+          day,
+          startTime: data.startTime,
+          endTime: data.endTime,
+        };
+        await assertSlotIsFree(tx, slot);
+        await tx.timetable.create({ data: { ...slot, subject: data.subject } });
+      }
+    }
+    return updated;
   });
 
   return NextResponse.json({ batch });
-}
+});
 
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: { id: string } },
-) {
-  const session = await getServerSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+export const DELETE = route<Context>(async (_request, { params }) => {
+  await requireUser("ADMIN");
 
-  await prisma.batch.delete({
-    where: { id: params.id },
+  await prisma.$transaction(async (tx) => {
+    const students = await tx.student.count({ where: { batchId: params.id } });
+    if (students > 0) {
+      throw new ApiError(409, `Move or delete the ${students} student(s) in this batch first`);
+    }
+    await tx.attendance.deleteMany({ where: { batchId: params.id } });
+    await tx.exam.deleteMany({ where: { batchId: params.id } });
+    await tx.batch.delete({ where: { id: params.id } });
   });
 
   return NextResponse.json({ success: true });
-}
+});
