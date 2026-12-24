@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, LayoutDashboard, Users, GraduationCap, BookOpen, CreditCard, Calendar, FileText, BarChart2, CheckSquare, CalendarDays, Trophy, Sparkles } from "lucide-react";
 import { signOut } from "next-auth/react";
-import { OPEN_CHAT_EVENT } from "@/hooks/useChatbot";
+import { requestOpenChat } from "@/hooks/useChatbot";
 import { cn, getInitials } from "@/lib/utils";
 
 type Role = "ADMIN" | "FACULTY" | "STUDENT";
@@ -88,7 +88,7 @@ export default function Sidebar({ role, user, onNavigate }: SidebarProps) {
             // The chat is only mounted on the student pages, so go there first from anywhere else.
             const openChat = () => {
               onNavigate?.();
-              if (pathname.startsWith("/student")) window.dispatchEvent(new Event(OPEN_CHAT_EVENT));
+              if (pathname.startsWith("/student")) requestOpenChat();
               else router.push("/student?chat=open");
             };
             return (

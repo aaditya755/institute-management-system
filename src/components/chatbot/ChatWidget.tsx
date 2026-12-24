@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MessageContent from "@/components/chatbot/MessageContent";
-import { OPEN_CHAT_EVENT, useChatbot } from "@/hooks/useChatbot";
+import { onOpenChatRequest, useChatbot } from "@/hooks/useChatbot";
 
 type ChatWidgetProps = {
   userId: string;
@@ -33,8 +33,7 @@ export default function ChatWidget({ userId, studentName }: ChatWidgetProps) {
   useEffect(() => {
     const openChat = () => setOpen(true);
     if (new URLSearchParams(window.location.search).get("chat") === "open") openChat();
-    window.addEventListener(OPEN_CHAT_EVENT, openChat);
-    return () => window.removeEventListener(OPEN_CHAT_EVENT, openChat);
+    return onOpenChatRequest(openChat);
   }, []);
 
   const canSend = input.trim().length > 0 && !isLoading;

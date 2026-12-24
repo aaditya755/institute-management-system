@@ -2,8 +2,28 @@
 
 import { useEffect, useState } from "react";
 
-/** Fired by the sidebar link to open the chat window. */
-export const OPEN_CHAT_EVENT = "open-nova-chat";
+const OPEN_CHAT_EVENT = "open-nova-chat";
+let openRequested = false;
+
+/** Opens the chat window. The widget loads after the page, so a request made before then is kept for it. */
+export function requestOpenChat() {
+  const handled = !window.dispatchEvent(new Event(OPEN_CHAT_EVENT, { cancelable: true }));
+  openRequested = !handled;
+}
+
+/** Runs `open` on every request, including one made before the widget had loaded. */
+export function onOpenChatRequest(open: () => void) {
+  const listener = (event: Event) => {
+    event.preventDefault();
+    open();
+  };
+  if (openRequested) {
+    openRequested = false;
+    open();
+  }
+  window.addEventListener(OPEN_CHAT_EVENT, listener);
+  return () => window.removeEventListener(OPEN_CHAT_EVENT, listener);
+}
 
 export type ChatMessage = {
   id: string;
