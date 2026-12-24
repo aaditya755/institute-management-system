@@ -1,176 +1,114 @@
 # Milestone Coaches
 
-Premium Institute Management System for Milestone Coaches.
+An institute management system for coaching centres. Admins run the institute, faculty run their classes, and students follow their own progress, each with their own dashboard.
 
-Tagline: `Every Step Forward Counts`
+[![Watch the 1-minute walkthrough](docs/screenshots/walkthrough-poster.webp)](docs/walkthrough.mp4)
 
-Built with:
-- Next.js 14 App Router
-- TypeScript
-- Prisma + PostgreSQL
-- NextAuth v5
-- Tailwind CSS
-- Radix UI
-- Recharts
-- Adaption AI API
+*Select the picture to watch the 1-minute walkthrough.*
 
 ## Features
 
-- Role-based dashboards for `Admin`, `Faculty`, and `Student`
-- Student enrollment and profile management
-- Faculty management and assignment tracking
-- Batches with an editable weekly timetable and clash checks
-- Attendance marking and monthly reports
-- Fee installments, part payments, and overdue tracking
-- Exam scheduling and result entry
-- Student-facing academic analytics
-- Notifications for fees, exams, and results
-- Nova AI study companion for students
+**Admin**
+- Enroll students, add faculty, and create batches
+- Plan the weekly timetable, with a check that no teacher or batch is booked twice
+- Set fee installments and record full or part payments
+- Schedule exams and enter results
+- See collections, attendance trends and overdue fees on one dashboard
 
-## Tech Stack
+**Faculty**
+- Mark attendance for a whole class, then change the exceptions
+- See monthly attendance reports for their own batches
+- Schedule exams and enter marks for their own batches
 
-- Framework: `Next.js 14`
-- Database: `PostgreSQL (Neon)`
-- ORM: `Prisma`
-- Auth: `NextAuth.js v5`
-- UI: `Tailwind CSS + Radix UI`
-- Forms: `react-hook-form + zod`
-- Charts: `Recharts`
-- Toasts: `sonner`
-- Dates: `date-fns`
-- Passwords: `bcryptjs`
+**Student**
+- See attendance, fees, timetable, upcoming exams and results
+- Export results to PDF
+- Ask Nova, an AI study companion, for explanations and practice questions
 
-## Environment Variables
+Everyone gets notifications for what needs their attention, can change their own password, and can use the app on a phone.
 
-Create a `.env` file in the project root:
+## Screenshots
 
-```env
-DATABASE_URL="postgresql://user:password@host/db?sslmode=require"
-NEXTAUTH_SECRET="your-secret"
-NEXTAUTH_URL="http://localhost:3000"
-ADAPTION_API_KEY="your-adaption-key"
+| Admin dashboard | Results |
+|---|---|
+| ![Admin dashboard](docs/screenshots/admin-dashboard.webp) | ![Results](docs/screenshots/results.webp) |
 
-NEXT_PUBLIC_APP_NAME="Milestone Coaches"
-NEXT_PUBLIC_APP_TAGLINE="Every Step Forward Counts"
-```
+| Fees and part payments | Weekly timetable |
+|---|---|
+| ![Fee management](docs/screenshots/fees.webp) | ![Timetable](docs/screenshots/timetable.webp) |
 
-## Getting Started
+| Students | Student profile |
+|---|---|
+| ![Student list](docs/screenshots/students.webp) | ![Student profile](docs/screenshots/student-profile.webp) |
 
-Install dependencies:
+| Faculty: marking attendance | Student dashboard |
+|---|---|
+| ![Attendance](docs/screenshots/attendance.webp) | ![Student dashboard](docs/screenshots/student-dashboard.webp) |
+
+| Nova, the AI study companion | Student fees |
+|---|---|
+| ![Nova chat](docs/screenshots/nova-chat.webp) | ![Student fees](docs/screenshots/student-fees.webp) |
+
+<details>
+<summary>More screens: sign in, faculty dashboard, phone</summary>
+
+![Sign in](docs/screenshots/login.webp)
+![Faculty dashboard](docs/screenshots/faculty-dashboard.webp)
+
+<img src="docs/screenshots/mobile.webp" alt="Student dashboard on a phone" width="320">
+
+</details>
+
+All names and numbers in the screenshots are demo data.
+
+## Quick start
+
+You need Node.js 20 or later and a PostgreSQL database. A free one from [Neon](https://neon.tech) works.
 
 ```bash
+git clone https://github.com/aaditya755/institute-management-system.git
+cd institute-management-system
 npm install
-```
-
-Generate Prisma client:
-
-```bash
-npx prisma generate
-```
-
-Push schema to the database:
-
-```bash
-npm run db:push
-```
-
-Seed demo data:
-
-```bash
-npm run db:seed
-```
-
-Start the development server:
-
-```bash
+cp .env.example .env     # then fill in the values, see below
+npm run db:push          # create the tables
+npm run db:seed          # add demo data
 npm run dev
 ```
 
-Open:
+Open <http://localhost:3000>.
 
-```txt
-http://localhost:3000
-```
+> `npm run db:seed` deletes everything in the database first. Never run it on real data.
 
-## Default Login Credentials
+### Demo accounts
 
-These demo accounts come from `npm run db:seed`. New students and faculty are added by an admin, who gives them their first password. Everyone can change their own password under Settings in the top right menu.
+| Role | Email | Password |
+|---|---|---|
+| Admin | admin@milestone.com | Admin@123 |
+| Faculty | priya@milestone.com | Faculty@123 |
+| Student | arjun@milestone.com | Student@123 |
 
-| Role    | Email                | Password    |
-|---------|----------------------|-------------|
-| Admin   | admin@milestone.com  | Admin@123   |
-| Faculty | priya@milestone.com  | Faculty@123 |
-| Faculty | rahul@milestone.com  | Faculty@123 |
-| Faculty | ananya@milestone.com | Faculty@123 |
-| Student | arjun@milestone.com  | Student@123 |
-| Student | sneha@milestone.com  | Student@123 |
+### Environment variables
 
-## Database Setup
+| Name | Needed | What it is |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `NEXTAUTH_SECRET` | Yes | Random secret for sessions. Create one with `openssl rand -base64 32` |
+| `NEXTAUTH_URL` | Yes | The address the app runs on, `http://localhost:3000` on your computer |
+| `ADAPTION_API_KEY` | For Nova | API key from [Adaption](https://adaptionlabs.ai/app/auth) |
+| `ADAPTION_MODEL` | No | Another Adaption model. Default: `glm-5.3-flash` |
+| `NEXT_PUBLIC_TIME_ZONE` | No | Time zone of the institute. Default: `Asia/Kolkata` |
 
-1. Create a project in [Neon](https://neon.tech)
-2. Copy the connection string
-3. Paste it into `DATABASE_URL`
-4. Run:
+## Documentation
 
-```bash
-npm run db:push
-npm run db:seed
-```
+- [User guide](docs/USER_GUIDE.md): how admins, faculty and students use the app
+- [Architecture](docs/ARCHITECTURE.md): code layout, database, sign-in and permissions
+- [API reference](docs/API.md): every endpoint, who can call it and what it takes
+- [Deployment](docs/DEPLOYMENT.md): putting it live on Vercel
 
-## Adaption AI Setup
+## Built with
 
-1. Sign in to [Adaption](https://adaptionlabs.ai/app/auth) and create an API key
-2. Add it to:
-
-```env
-ADAPTION_API_KEY="your-key"
-```
-
-## Production Deployment
-
-1. Push this code to GitHub
-2. Import the repository into Vercel
-3. Add these environment variables in Vercel:
-   - `DATABASE_URL`
-   - `NEXTAUTH_SECRET`
-   - `NEXTAUTH_URL`
-   - `ADAPTION_API_KEY`
-   - `NEXT_PUBLIC_APP_NAME`
-   - `NEXT_PUBLIC_APP_TAGLINE`
-4. Set build command:
-
-```bash
-prisma generate && next build
-```
-
-5. Deploy
-6. Run `npm run db:push` against the production database, before the first deploy and again after any change to `prisma/schema.prisma`
-7. Create the first admin account:
-
-```bash
-ADMIN_EMAIL="you@example.com" ADMIN_PASSWORD="a-strong-password" npm run db:create-admin
-```
-
-Do not run `npm run db:seed` on a database with real data. It deletes everything first.
-
-## Project Structure
-
-```txt
-src/
-  app/
-  components/
-  hooks/
-  lib/
-  types/
-prisma/
-```
-
-## Notes
-
-- Keep `.env` out of Git
-- Do not expose `DATABASE_URL`, `NEXTAUTH_SECRET`, or `ADAPTION_API_KEY`
-- Rotate secrets before production if they were shared anywhere publicly
+Next.js 14 (App Router), TypeScript, Prisma, PostgreSQL, NextAuth v5, Tailwind CSS, Radix UI, Recharts, Zod and Adaption AI.
 
 ## License
 
-Private project for Milestone Coaches.
+[MIT](LICENSE)
