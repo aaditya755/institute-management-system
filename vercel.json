@@ -1,0 +1,1 @@
+{ "buildCommand": "prisma generate && sh scripts-db-once.sh && next build" }
